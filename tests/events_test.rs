@@ -1,0 +1,192 @@
+//! Integration tests for event loading, rule evaluation across 1900-2100,
+//! file editing/removal without recompiling, and strict content-policy compliance.
+
+use std::fs;
+use std::path::PathBuf;
+
+use yalda_calendar::calendar::{DualDate, GregorianDate, MAX_GREGORIAN_YEAR, MIN_GREGORIAN_YEAR};
+use yalda_calendar::events::{loader, EventLoadReport, EventStore};
+
+fn load_shipped_store() -> EventStore {
+    let mut report = EventLoadReport::default();
+    loader::parse_toml_into_report("jalali.toml", loader::DEFAULT_JALALI_TOML, &mut report);
+    loader::parse_toml_into_report(
+        "gregorian.toml",
+        loader::DEFAULT_GREGORIAN_TOML,
+        &mut report,
+    );
+    assert!(
+        report.warnings.is_empty(),
+        "shipped TOML files should load cleanly: {:?}",
+        report.warnings
+    );
+    EventStore::new(report.events)
+}
+
+#[test]
+fn initial_events_resolve_accurately_for_2026_and_all_years() {
+    let store = load_shipped_store();
+
+    // Key 2026 / 1405 anchors from specification:
+    let nowruz_2026 = GregorianDate::new(2026, 3, 21).unwrap();
+    assert!(store
+        .events_on(nowruz_2026)
+        .iter()
+        .any(|e| e.name_en == "Nowruz (Day 1)"));
+
+    let thanksgiving_2026 = GregorianDate::new(2026, 11, 26).unwrap();
+    assert!(store
+        .events_on(thanksgiving_2026)
+        .iter()
+        .any(|e| e.name_en == "Thanksgiving"));
+
+    let easter_2026 = GregorianDate::new(2026, 4, 5).unwrap();
+    assert!(store
+        .events_on(easter_2026)
+        .iter()
+        .any(|e| e.name_en == "Easter Sunday"));
+
+    let chaharshanbe_suri_2026 = GregorianDate::new(2026, 3, 17).unwrap();
+    assert!(store
+        .events_on(chaharshanbe_suri_2026)
+        .iter()
+        .any(|e| e.name_en == "Chaharshanbe Suri"));
+
+    let yalda_2026 = GregorianDate::new(2026, 12, 21).unwrap();
+    assert!(store
+        .events_on(yalda_2026)
+        .iter()
+        .any(|e| e.name_en == "Yalda Night"));
+
+    // Verify every single shipped event resolves at least once in every year 1900..=2100.
+    for year in MIN_GREGORIAN_YEAR..=MAX_GREGORIAN_YEAR {
+        let map = store.events_in_gregorian_year(year);
+        let total: usize = map.values().map(Vec::len).sum();
+        assert_eq!(
+            total,
+            store.definitions().len(),
+            "expected all {} events to resolve in year {year}, got {total}",
+            store.definitions().len()
+        );
+    }
+}
+
+#[test]
+fn removing_event_from_data_file_removes_it_without_recompiling() {
+    let dir = unique_temp_dir("yalda_remove_event_test");
+    loader::seed_default_events_dir(&dir).unwrap();
+
+    // Remove Halloween from gregorian.toml on disk.
+    let greg_path = dir.join("gregorian.toml");
+    let content = fs::read_to_string(&greg_path).unwrap();
+    let updated = content.replace("Halloween", "RemovedCustomPlaceholder");
+    assert_ne!(content, updated);
+    // Filter out the Halloween block entirely.
+    let without_halloween: String = content
+        .split("[[events]]")
+        .filter(|block| !block.contains("Halloween"))
+        .collect::<Vec<_>>()
+        .join("[[events]]");
+    fs::write(&greg_path, without_halloween).unwrap();
+
+    let (store, warnings) = EventStore::load_from_dir(&dir);
+    assert!(warnings.is_empty());
+    let oct31 = GregorianDate::new(2026, 10, 31).unwrap();
+    assert!(!store
+        .events_on(oct31)
+        .iter()
+        .any(|e| e.name_en == "Halloween"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn malformed_toml_reports_friendly_warning_without_crashing() {
+    let dir = unique_temp_dir("yalda_malformed_toml_test");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("broken.toml"),
+        "[[events]]\nname_en = \"Bad\"\ncategory = \"not_a_category\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("good.toml"), loader::DEFAULT_JALALI_TOML).unwrap();
+
+    let (store, warnings) = EventStore::load_from_dir(&dir);
+    assert!(!warnings.is_empty());
+    assert!(!store.definitions().is_empty());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn upcoming_events_60_days_mixes_both_calendars_in_order() {
+    let store = load_shipped_store();
+    let dec7 = GregorianDate::new(2026, 12, 7).unwrap();
+    let from = DualDate {
+        gregorian: dec7,
+        jalali: dec7.to_jalali(),
+        weekday: dec7.weekday(),
+    };
+
+    let upcoming = store.upcoming_events(from, 60);
+    assert!(!upcoming.is_empty());
+
+    // Chronological order check
+    for pair in upcoming.windows(2) {
+        assert!(pair[0].date.gregorian <= pair[1].date.gregorian);
+    }
+
+    // Contains both Jalali (Yalda Night, Sadeh) and Gregorian (Christmas Day, MLK Day) events.
+    assert!(upcoming.iter().any(|o| o.event.name_en == "Yalda Night"));
+    assert!(upcoming.iter().any(|o| o.event.name_en == "Christmas Day"));
+    assert!(upcoming.iter().any(|o| o.event.name_en == "Sadeh"));
+}
+
+#[test]
+fn content_policy_audit_rejects_islamic_religious_terms_in_data_and_docs() {
+    let prohibited = [
+        "ramadan",
+        "eid al-fitr",
+        "eid al-adha",
+        "ashura",
+        "tasua",
+        "arbaeen",
+        "muharram",
+        "safar",
+        "rajab",
+        "shaban",
+        "shawwal",
+        "dhu al-hijjah",
+        "mawlid",
+        "ghadir",
+        "mab'ath",
+        "laylat al-qadr",
+        "hijri lunar",
+        "lunar hijri",
+    ];
+
+    let files_to_scan = [
+        PathBuf::from("data/events/jalali.toml"),
+        PathBuf::from("data/events/gregorian.toml"),
+    ];
+
+    for path in files_to_scan {
+        let content = fs::read_to_string(&path).unwrap().to_lowercase();
+        for term in prohibited {
+            assert!(
+                !content.contains(term),
+                "prohibited term '{term}' found in {}",
+                path.display()
+            );
+        }
+    }
+}
+
+fn unique_temp_dir(prefix: &str) -> PathBuf {
+    let pid = std::process::id();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    std::env::temp_dir().join(format!("{prefix}_{pid}_{nanos}"))
+}

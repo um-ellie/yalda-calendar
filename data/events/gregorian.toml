@@ -1,0 +1,116 @@
+# Standard Gregorian holidays (United States default region) and astronomical markers.
+# Edit or remove entries freely; changes take effect on next launch.
+
+[[events]]
+name_en = "New Year's Day"
+description = "First day of the Gregorian calendar year."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 1, day = 1 }
+
+[[events]]
+name_en = "Martin Luther King Jr. Day"
+description = "US federal observance honoring civil rights leader Martin Luther King Jr."
+category = "gregorian_holiday"
+rule = { type = "nth_weekday_gregorian", month = 1, weekday = "monday", nth = 3 }
+
+[[events]]
+name_en = "Valentine's Day"
+description = "Annual celebration of affection and friendship."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 2, day = 14 }
+
+[[events]]
+name_en = "Presidents' Day"
+description = "US federal holiday honoring US presidents (third Monday of February)."
+category = "gregorian_holiday"
+rule = { type = "nth_weekday_gregorian", month = 2, weekday = "monday", nth = 3 }
+
+[[events]]
+name_en = "March Equinox"
+description = "Astronomical vernal equinox, marking the start of spring in the Northern Hemisphere."
+category = "season_marker"
+rule = { type = "computed", rule = "march_equinox" }
+
+[[events]]
+name_en = "Easter Sunday"
+description = "Spring observance computed via the Gregorian computus."
+category = "gregorian_holiday"
+rule = { type = "computed", rule = "easter_sunday" }
+
+[[events]]
+name_en = "Mother's Day"
+description = "Observance honoring mothers (second Sunday of May)."
+category = "gregorian_holiday"
+rule = { type = "nth_weekday_gregorian", month = 5, weekday = "sunday", nth = 2 }
+
+[[events]]
+name_en = "Memorial Day"
+description = "US federal holiday remembering military personnel (last Monday of May)."
+category = "gregorian_holiday"
+rule = { type = "last_weekday_gregorian", month = 5, weekday = "monday" }
+
+[[events]]
+name_en = "Juneteenth"
+description = "US federal holiday commemorating the end of slavery in the United States."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 6, day = 19 }
+
+[[events]]
+name_en = "June Solstice"
+description = "Astronomical summer solstice in the Northern Hemisphere (longest day of the year)."
+category = "season_marker"
+rule = { type = "computed", rule = "june_solstice" }
+
+[[events]]
+name_en = "Independence Day"
+description = "US federal holiday celebrating the Declaration of Independence."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 7, day = 4 }
+
+[[events]]
+name_en = "Labor Day"
+description = "US federal holiday honoring the labor movement (first Monday of September)."
+category = "gregorian_holiday"
+rule = { type = "nth_weekday_gregorian", month = 9, weekday = "monday", nth = 1 }
+
+[[events]]
+name_en = "September Equinox"
+description = "Astronomical autumnal equinox in the Northern Hemisphere."
+category = "season_marker"
+rule = { type = "computed", rule = "september_equinox" }
+
+[[events]]
+name_en = "Halloween"
+description = "Annual autumn observance celebrated with costumes and gatherings."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 10, day = 31 }
+
+[[events]]
+name_en = "Veterans Day"
+description = "US federal holiday honoring military veterans."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 11, day = 11 }
+
+[[events]]
+name_en = "Thanksgiving"
+description = "US harvest holiday celebrated on the fourth Thursday of November."
+category = "gregorian_holiday"
+rule = { type = "nth_weekday_gregorian", month = 11, weekday = "thursday", nth = 4 }
+
+[[events]]
+name_en = "December Solstice"
+description = "Astronomical winter solstice in the Northern Hemisphere (shortest day of the year)."
+category = "season_marker"
+rule = { type = "computed", rule = "december_solstice" }
+
+[[events]]
+name_en = "Christmas Day"
+description = "Winter holiday celebrated on December 25."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 12, day = 25 }
+
+[[events]]
+name_en = "New Year's Eve"
+description = "Final evening of the Gregorian calendar year."
+category = "gregorian_holiday"
+rule = { type = "fixed_gregorian", month = 12, day = 31 }

@@ -6,6 +6,7 @@
 pub mod error;
 pub mod format;
 pub mod gregorian;
+pub mod grid;
 pub mod jalali;
 pub mod weekday;
 
@@ -14,6 +15,10 @@ use chrono::Datelike;
 pub use error::DateError;
 pub use format::{format_digits, format_number, DigitStyle};
 pub use gregorian::GregorianDate;
+pub use grid::{
+    clamp_gregorian_month, clamp_jalali_month, parse_jump_date, CalendarMode, DayCell, MonthGrid,
+    MonthHeader, OutOfMonthDisplay, ViewSettings, YearGrid,
+};
 pub use jalali::JalaliDate;
 pub use weekday::{WeekStart, Weekday};
 

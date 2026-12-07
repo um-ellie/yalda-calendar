@@ -1,0 +1,107 @@
+# Ancient and cultural Iranian festivals and Jalali season markers.
+# Edit or remove entries freely; changes take effect on next launch.
+
+[[events]]
+name_en = "Nowruz (Day 1)"
+name_fa = "نوروز"
+description = "Persian New Year, celebrating renewal and spring at the vernal equinox."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 1, day = 1 }
+
+[[events]]
+name_en = "First Day of Spring"
+name_fa = "آغاز بهار"
+description = "First day of Farvardin and the Jalali spring season."
+category = "season_marker"
+rule = { type = "fixed_jalali", month = 1, day = 1 }
+
+[[events]]
+name_en = "Nowruz (Day 2)"
+name_fa = "دوم نوروز"
+description = "Second day of the Nowruz New Year celebrations."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 1, day = 2 }
+
+[[events]]
+name_en = "Nowruz (Day 3)"
+name_fa = "سوم نوروز"
+description = "Third day of the Nowruz New Year celebrations."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 1, day = 3 }
+
+[[events]]
+name_en = "Nowruz (Day 4)"
+name_fa = "چهارم نوروز"
+description = "Fourth day of the Nowruz New Year celebrations."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 1, day = 4 }
+
+[[events]]
+name_en = "Sizdah Bedar"
+name_fa = "سیزده‌بدر"
+description = "Nature Day on the 13th of Farvardin, marking the end of Nowruz festivities outdoors."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 1, day = 13 }
+
+[[events]]
+name_en = "First Day of Summer"
+name_fa = "آغاز تابستان"
+description = "First day of Tir and the Jalali summer season."
+category = "season_marker"
+rule = { type = "fixed_jalali", month = 4, day = 1 }
+
+[[events]]
+name_en = "Tirgan"
+name_fa = "تیرگان"
+description = "Ancient midsummer festival of water, rain, and renewal."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 4, day = 13 }
+
+[[events]]
+name_en = "First Day of Autumn"
+name_fa = "آغاز پاییز"
+description = "First day of Mehr and the Jalali autumn season."
+category = "season_marker"
+rule = { type = "fixed_jalali", month = 7, day = 1 }
+
+[[events]]
+name_en = "Mehregan"
+name_fa = "مهرگان"
+description = "Ancient autumn harvest festival celebrating friendship, light, and gratitude."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 7, day = 16 }
+
+[[events]]
+name_en = "First Day of Winter"
+name_fa = "آغاز زمستان"
+description = "First day of Dey and the Jalali winter season."
+category = "season_marker"
+rule = { type = "fixed_jalali", month = 10, day = 1 }
+
+[[events]]
+name_en = "Yalda Night"
+name_fa = "شب یلدا"
+description = "Winter solstice eve (night of 30 Azar leading into 1 Dey), celebrating light over darkness."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 9, day = 30 }
+
+[[events]]
+name_en = "Sadeh"
+name_fa = "جشن سده"
+description = "Ancient midwinter festival of fire and warmth, 50 days and 50 nights before Nowruz."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 11, day = 10 }
+
+[[events]]
+name_en = "Sepandarmazgan"
+name_fa = "سپندارمذگان"
+description = "Ancient Iranian celebration of love, friendship, and reverence for the earth."
+category = "iranian_festival"
+rule = { type = "fixed_jalali", month = 12, day = 5 }
+
+[[events]]
+name_en = "Chaharshanbe Suri"
+name_fa = "چهارشنبه‌سوری"
+description = "Festival of Fire celebrated on the eve of the last Wednesday (Tuesday night) before Nowruz."
+category = "iranian_festival"
+rule = { type = "computed", rule = "chaharshanbe_suri" }
