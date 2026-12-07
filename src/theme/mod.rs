@@ -11,7 +11,7 @@ use crate::events::EventCategory;
 use color::ThemeColor;
 
 pub use color::ColorCapability;
-pub use settings::{ThemeLoadReport, ThemeSettings};
+pub use settings::{AppSettings, CompactLayout, DisplayMode, ThemeLoadReport, ThemeSettings};
 
 /// Built-in theme identifiers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

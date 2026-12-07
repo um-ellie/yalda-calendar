@@ -1,6 +1,7 @@
 //! Non-interactive CLI one-shot commands (`today`, `convert`, `events`, `month`).
 
 pub mod args;
+pub mod compact;
 pub mod json;
 
 use std::io::IsTerminal;
@@ -15,7 +16,9 @@ use crate::calendar::{
 use crate::events::EventStore;
 use crate::theme::{paint_ansi, ColorCapability, ResolvedTheme, ThemeSettings};
 
-pub use args::{help_text, parse_args, version_text, CliCommand, OutputFormat};
+pub use args::{
+    help_text, parse_args, version_text, CliCommand, CompactOptions, DisplayMode, OutputFormat,
+};
 
 struct CliColorizer {
     use_color: bool,
@@ -63,8 +66,26 @@ pub fn execute_command(cmd: CliCommand) -> Result<String, String> {
 pub fn execute_command_with_tty(cmd: CliCommand, is_tty: bool) -> Result<String, String> {
     let colorizer = CliColorizer::from_env(is_tty);
     match cmd {
-        CliCommand::Interactive => {
+        CliCommand::Interactive | CliCommand::FullScreen | CliCommand::InlineInteractive(_) => {
             Err("Interactive mode cannot run as a one-shot command".to_owned())
+        }
+        CliCommand::Compact(opts) => {
+            let cap = if is_tty {
+                ColorCapability::detect_from_env()
+            } else {
+                ColorCapability::Monochrome
+            };
+            let settings = crate::theme::AppSettings::load_default(cap);
+            for w in &settings.warnings {
+                eprintln!("{w}");
+            }
+            let local_today = today().map_err(|e| e.to_string())?;
+            let (events, event_warnings) = EventStore::load_default();
+            for w in &event_warnings {
+                eprintln!("{w}");
+            }
+            let width = compact::resolve_output_width(opts.width_override, is_tty);
+            compact::render_compact_with(&opts, &settings, local_today, &events, width, is_tty)
         }
         CliCommand::Help => Ok(help_text().to_owned()),
         CliCommand::Version => Ok(version_text()),

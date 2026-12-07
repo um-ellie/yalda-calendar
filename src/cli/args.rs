@@ -1,6 +1,28 @@
 //! Zero-dependency CLI argument parser and help/version text for `yalda-calendar`.
 
 use crate::calendar::CalendarMode;
+pub use crate::theme::{CompactLayout, DisplayMode};
+
+/// Resolved or CLI-supplied options for compact and inline modes.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CompactOptions {
+    /// Explicit layout override (`-d`/`-m`/`-s`), if any.
+    pub layout: Option<CompactLayout>,
+    /// Explicit primary calendar override (`-g`/`-j`), if any.
+    pub primary_calendar: Option<CalendarMode>,
+    /// Show previous, current, and next months (`-3`).
+    pub three_months: bool,
+    /// Show whole-year view (`-y`).
+    pub whole_year: bool,
+    /// Include month events below the grid (`-e`).
+    pub show_events: Option<bool>,
+    /// Print one-line today summary above the grid (`-t`).
+    pub show_today_line: bool,
+    /// Forced output width (`-w N`), if any.
+    pub width_override: Option<u16>,
+    /// Raw date target tokens (`12`, `azar 1405`, `next 2`, etc.).
+    pub target_tokens: Vec<String>,
+}
 
 /// Output format for non-interactive CLI subcommands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -12,11 +34,17 @@ pub enum OutputFormat {
     Json,
 }
 
-/// Parsed top-level command for `yalda-calendar`.
+/// Parsed top-level command for `yalda-calendar` and `ycal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
-    /// No arguments supplied: launch interactive TUI.
+    /// No arguments supplied: resolve default mode from settings / executable name.
     Interactive,
+    /// Explicit or flag-triggered full-screen TUI mode (`-f` / `--full` / `f` / `full`).
+    FullScreen,
+    /// Non-interactive compact calendar mode (`-c` / `--compact` / compact flags or targets).
+    Compact(CompactOptions),
+    /// Compact inline interactive mode (`-i` / `--inline`).
+    InlineInteractive(CompactOptions),
     /// Print today's date in both calendars.
     Today { format: OutputFormat },
     /// Convert an explicit Gregorian or Jalali date to the other calendar.
@@ -43,20 +71,29 @@ pub enum CliCommand {
     Version,
 }
 
-/// Returns concise English CLI usage help.
+/// Returns concise English CLI usage help (<= 24 lines for single-screen `ycal --help`).
 #[must_use]
 pub fn help_text() -> &'static str {
     concat!(
-        "Yalda Calendar - Dual Gregorian & Jalali terminal calendar\n\n",
-        "USAGE:\n",
-        "  yalda-calendar                       Launch interactive TUI\n",
-        "  yalda-calendar today [--json]        Print today's date in both calendars\n",
-        "  yalda-calendar convert (-g|--gregorian | -j|--jalali) <YYYY-MM-DD> [--json]\n",
-        "  yalda-calendar convert (g:|j:)<YYYY-MM-DD> [--json]\n",
-        "  yalda-calendar events [--from <DATE>] [--days <N>] [--json]\n",
-        "  yalda-calendar month [-g|--gregorian | -j|--jalali] [<YYYY-MM>] [--json]\n",
-        "  yalda-calendar --help | -h           Show this help message\n",
-        "  yalda-calendar --version | -V        Show version\n"
+        "Yalda Calendar (ycal / yalda-calendar) - Dual Gregorian & Jalali calendar\n\n",
+        "QUICK START:\n",
+        "  ycal                 Compact calendar for this month (yalda-calendar: full-screen)\n",
+        "  ycal -3e             3-month view with events        ycal -j     Jalali-primary\n",
+        "  ycal azar 1405       Jump to Azar 1405               ycal next   Next month\n",
+        "  ycal t | e | m | f   Short aliases for today / events / month / full\n\n",
+        "MODES & FLAGS (last conflicting flag wins for mode, layout, and calendar):\n",
+        "  -c, --compact        Non-interactive scrollback calendar\n",
+        "  -f, --full           Full-screen interactive TUI\n",
+        "  -i, --inline         Compact inline interactive mode (~10-12 lines)\n",
+        "  -d / -m / -s         Force dual, merged, or single layout\n",
+        "  -g / -j              Gregorian or Jalali primary calendar\n",
+        "  -3 / -y / -e / -t    3-month / whole-year / events / today summary\n",
+        "  -w <N>               Force output width in columns\n\n",
+        "COMMANDS:\n",
+        "  today (t) [--json]   events (e) [--from D] [--days N] [--json]\n",
+        "  month (m) [-g|-j] [<TARGET>] [--json]    full (f)\n",
+        "  -h, --help           Show this help        -V, --version   Show version\n",
+        "  convert (-g|-j) <YYYY-MM-DD> [--json]    Convert a date between calendars"
     )
 }
 
@@ -80,13 +117,121 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
     match args[0].as_str() {
         "--help" | "-h" | "help" => Ok(CliCommand::Help),
         "--version" | "-V" => Ok(CliCommand::Version),
-        "today" => parse_today(&args[1..]),
+        "today" | "t" => parse_today(&args[1..]),
         "convert" => parse_convert(&args[1..]),
-        "events" => parse_events(&args[1..]),
-        "month" => parse_month(&args[1..]),
-        other if other.starts_with('-') => Err(format!("Unknown option '{other}'. Try --help.")),
-        other => Err(format!("Unknown command '{other}'. Try --help.")),
+        "events" | "e" => parse_events(&args[1..]),
+        "month" | "m" => parse_month(&args[1..]),
+        "full" | "f" => {
+            if args.len() > 1 {
+                Err(format!(
+                    "Unexpected argument '{}' after '{}'. Try --help.",
+                    args[1], args[0]
+                ))
+            } else {
+                Ok(CliCommand::FullScreen)
+            }
+        }
+        _ => parse_compact_or_mode_flags(args),
     }
+}
+
+fn parse_compact_or_mode_flags(args: &[String]) -> Result<CliCommand, String> {
+    let mut mode: Option<DisplayMode> = None;
+    let mut opts = CompactOptions::default();
+
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        match arg {
+            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--version" | "-V" => return Ok(CliCommand::Version),
+            "--compact" => mode = Some(DisplayMode::Compact),
+            "--full" => mode = Some(DisplayMode::FullScreen),
+            "--inline" => mode = Some(DisplayMode::CompactInteractive),
+            "--dual" => opts.layout = Some(CompactLayout::Dual),
+            "--merged" => opts.layout = Some(CompactLayout::Merged),
+            "--single" => opts.layout = Some(CompactLayout::Single),
+            "--gregorian" => opts.primary_calendar = Some(CalendarMode::GregorianPrimary),
+            "--jalali" => opts.primary_calendar = Some(CalendarMode::JalaliPrimary),
+            "--events" => opts.show_events = Some(true),
+            "--today" => opts.show_today_line = true,
+            "--year" => opts.whole_year = true,
+            "--width" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "Missing width after '--width'".to_owned())?;
+                opts.width_override = Some(parse_positive_width(val)?);
+            }
+            _ if arg.starts_with("--width=") => {
+                let val = &arg["--width=".len()..];
+                opts.width_override = Some(parse_positive_width(val)?);
+            }
+            _ if arg.starts_with("--") => {
+                return Err(format!("Unknown option '{arg}'. Try --help."));
+            }
+            _ if arg.starts_with('-') && arg.len() > 1 => {
+                let mut chars = arg[1..].chars().peekable();
+                while let Some(ch) = chars.next() {
+                    match ch {
+                        'c' => mode = Some(DisplayMode::Compact),
+                        'f' => mode = Some(DisplayMode::FullScreen),
+                        'i' => mode = Some(DisplayMode::CompactInteractive),
+                        'd' => opts.layout = Some(CompactLayout::Dual),
+                        'm' => opts.layout = Some(CompactLayout::Merged),
+                        's' => opts.layout = Some(CompactLayout::Single),
+                        'g' => opts.primary_calendar = Some(CalendarMode::GregorianPrimary),
+                        'j' => opts.primary_calendar = Some(CalendarMode::JalaliPrimary),
+                        '3' => opts.three_months = true,
+                        'y' => opts.whole_year = true,
+                        'e' => opts.show_events = Some(true),
+                        't' => opts.show_today_line = true,
+                        'h' => return Ok(CliCommand::Help),
+                        'V' => return Ok(CliCommand::Version),
+                        'w' => {
+                            let rest: String = chars.collect();
+                            let val = if rest.is_empty() {
+                                i += 1;
+                                args.get(i)
+                                    .ok_or_else(|| "Missing width after '-w'".to_owned())?
+                                    .clone()
+                            } else {
+                                rest
+                            };
+                            opts.width_override = Some(parse_positive_width(&val)?);
+                            break;
+                        }
+                        '0'..='9' => {
+                            return Err(format!(
+                                "Unknown option '-{ch}' in '{arg}' (use 'prev N' for relative months). Try --help."
+                            ));
+                        }
+                        _ => return Err(format!("Unknown option '-{ch}' in '{arg}'. Try --help.")),
+                    }
+                }
+            }
+            "-" => return Err("Unknown option '-'. Try --help.".to_owned()),
+            positional => opts.target_tokens.push(positional.to_owned()),
+        }
+        i += 1;
+    }
+
+    match mode {
+        Some(DisplayMode::FullScreen) => Ok(CliCommand::FullScreen),
+        Some(DisplayMode::CompactInteractive) => Ok(CliCommand::InlineInteractive(opts)),
+        Some(DisplayMode::Compact) | None => Ok(CliCommand::Compact(opts)),
+    }
+}
+
+fn parse_positive_width(raw: &str) -> Result<u16, String> {
+    let w = raw
+        .trim()
+        .parse::<u16>()
+        .map_err(|_| format!("Invalid width '{raw}'; expected positive integer."))?;
+    if w == 0 {
+        return Err("Width must be at least 1 column.".to_owned());
+    }
+    Ok(w)
 }
 
 fn parse_today(args: &[String]) -> Result<CliCommand, String> {
@@ -310,5 +455,65 @@ mod tests {
                 format: OutputFormat::Text,
             }
         );
+    }
+
+    #[test]
+    fn combinable_flags_last_wins_aliases_and_help_fit_one_screen() {
+        assert_eq!(
+            parse_args(&s(&["-3e", "-jy", "-w", "60", "azar", "1405"])).unwrap(),
+            CliCommand::Compact(CompactOptions {
+                layout: None,
+                primary_calendar: Some(CalendarMode::JalaliPrimary),
+                three_months: true,
+                whole_year: true,
+                show_events: Some(true),
+                show_today_line: false,
+                width_override: Some(60),
+                target_tokens: s(&["azar", "1405"]),
+            })
+        );
+        // Last conflicting flag wins for mode, layout, and calendar
+        assert_eq!(
+            parse_args(&s(&["-c", "-f"])).unwrap(),
+            CliCommand::FullScreen
+        );
+        assert_eq!(
+            parse_args(&s(&["-f", "-c", "-d", "-s", "-g", "-j"])).unwrap(),
+            CliCommand::Compact(CompactOptions {
+                layout: Some(CompactLayout::Single),
+                primary_calendar: Some(CalendarMode::JalaliPrimary),
+                ..CompactOptions::default()
+            })
+        );
+        // Short subcommand aliases
+        assert_eq!(
+            parse_args(&s(&["t", "--json"])).unwrap(),
+            CliCommand::Today {
+                format: OutputFormat::Json
+            }
+        );
+        assert_eq!(parse_args(&s(&["f"])).unwrap(), CliCommand::FullScreen);
+        assert!(matches!(
+            parse_args(&s(&["e"])).unwrap(),
+            CliCommand::Events { .. }
+        ));
+        assert!(matches!(
+            parse_args(&s(&["m"])).unwrap(),
+            CliCommand::Month { .. }
+        ));
+        // Negative numeric shorthand like -2 is rejected
+        assert!(parse_args(&s(&["-2"])).is_err());
+
+        // Help fits on one standard 80x24 screen and lists convert last
+        let help = help_text();
+        assert!(
+            help.lines().count() <= 24,
+            "help has {} lines",
+            help.lines().count()
+        );
+        assert!(help.contains("QUICK START"));
+        let convert_pos = help.find("convert").unwrap();
+        let month_pos = help.find("month").unwrap();
+        assert!(convert_pos > month_pos);
     }
 }

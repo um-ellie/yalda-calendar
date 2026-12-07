@@ -18,13 +18,13 @@ use crate::calendar::{
 };
 use crate::events::{CalendarEvent, EventCategory, EventOccurrence, EventStore};
 use crate::theme::ResolvedTheme;
-use crate::tui::state::{JumpPrompt, JumpPromptKind, ViewMode};
+use crate::tui::state::{FullScreenBreakpoint, JumpPrompt, JumpPromptKind, ViewMode};
 
-/// Minimum terminal width (columns) required to render cleanly.
-pub const MIN_WIDTH: u16 = 52;
+/// Minimum terminal width (columns) required to render cleanly (`Small` breakpoint).
+pub const MIN_WIDTH: u16 = 40;
 
-/// Minimum terminal height (rows) required to render cleanly.
-pub const MIN_HEIGHT: u16 = 18;
+/// Minimum terminal height (rows) required to render cleanly (`Small` breakpoint).
+pub const MIN_HEIGHT: u16 = 16;
 
 /// Minimum terminal width (columns) required for the responsive Year Overview.
 pub const MIN_YEAR_WIDTH: u16 = 44;
@@ -88,7 +88,8 @@ pub fn render_app(frame: &mut Frame<'_>, ctx: &RenderContext<'_>) {
             return;
         }
         ViewMode::Upcoming => {
-            if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+            let bp = FullScreenBreakpoint::from_size(area.width, area.height);
+            if bp == FullScreenBreakpoint::TooSmall {
                 render_too_small(frame, area, ctx.theme);
                 return;
             }
@@ -101,28 +102,23 @@ pub fn render_app(frame: &mut Frame<'_>, ctx: &RenderContext<'_>) {
         ViewMode::Month => {}
     }
 
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+    let bp = FullScreenBreakpoint::from_size(area.width, area.height);
+    if bp == FullScreenBreakpoint::TooSmall {
         render_too_small(frame, area, ctx.theme);
         return;
     }
 
     let has_warnings = !ctx.load_warnings.is_empty();
-    let constraints = if has_warnings {
-        vec![
-            Constraint::Length(4), // Header
-            Constraint::Length(1), // Warning banner
-            Constraint::Min(7),    // Calendar grid
-            Constraint::Length(5), // Selected-day detail panel
-            Constraint::Length(1), // Footer
-        ]
-    } else {
-        vec![
-            Constraint::Length(4), // Header
-            Constraint::Min(8),    // Calendar grid
-            Constraint::Length(5), // Selected-day detail panel
-            Constraint::Length(1), // Footer
-        ]
-    };
+    let show_detail = bp != FullScreenBreakpoint::Small;
+    let mut constraints = vec![Constraint::Length(4)];
+    if has_warnings {
+        constraints.push(Constraint::Length(1));
+    }
+    constraints.push(Constraint::Min(8));
+    if show_detail {
+        constraints.push(Constraint::Length(5));
+    }
+    constraints.push(Constraint::Length(1));
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -131,34 +127,57 @@ pub fn render_app(frame: &mut Frame<'_>, ctx: &RenderContext<'_>) {
 
     render_header(frame, chunks[0], ctx.grid, ctx.theme);
 
-    let (grid_idx, detail_idx, footer_idx) = if has_warnings {
-        render_warning_banner(frame, chunks[1], ctx.load_warnings, ctx.theme);
-        (2, 3, 4)
-    } else {
-        (1, 2, 3)
-    };
+    let mut idx = 1;
+    if has_warnings {
+        render_warning_banner(frame, chunks[idx], ctx.load_warnings, ctx.theme);
+        idx += 1;
+    }
+    let main_rect = chunks[idx];
+    idx += 1;
 
     let year_events = ctx
         .events
         .events_in_gregorian_year(ctx.selected_day.gregorian.year());
-    render_grid(
-        frame,
-        chunks[grid_idx],
-        ctx.grid,
-        ctx.selected_day,
-        ctx.settings,
-        &year_events,
-        ctx.theme,
-    );
-    render_detail_panel(
-        frame,
-        chunks[detail_idx],
-        ctx.selected_day,
-        ctx.settings,
-        ctx.events,
-        ctx.theme,
-    );
-    render_footer(frame, chunks[footer_idx], ViewMode::Month, ctx.theme);
+
+    if bp == FullScreenBreakpoint::VeryLarge {
+        let cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(62), Constraint::Percentage(38)])
+            .split(main_rect);
+        render_grid(
+            frame,
+            cols[0],
+            ctx.grid,
+            ctx.selected_day,
+            ctx.settings,
+            &year_events,
+            ctx.theme,
+        );
+        render_upcoming_view(frame, cols[1], ctx);
+    } else {
+        render_grid(
+            frame,
+            main_rect,
+            ctx.grid,
+            ctx.selected_day,
+            ctx.settings,
+            &year_events,
+            ctx.theme,
+        );
+    }
+
+    if show_detail {
+        render_detail_panel(
+            frame,
+            chunks[idx],
+            ctx.selected_day,
+            ctx.settings,
+            ctx.events,
+            ctx.theme,
+        );
+        idx += 1;
+    }
+    render_footer(frame, chunks[idx], ViewMode::Month, ctx.theme);
 
     if let Some(prompt) = ctx.jump_prompt {
         render_jump_prompt(frame, area, prompt, ctx.theme);
@@ -166,7 +185,9 @@ pub fn render_app(frame: &mut Frame<'_>, ctx: &RenderContext<'_>) {
 }
 
 fn render_too_small(frame: &mut Frame<'_>, area: Rect, theme: &ResolvedTheme) {
-    let msg = format!("Terminal too small (min {MIN_WIDTH}x{MIN_HEIGHT})");
+    let msg = format!(
+        "Terminal too small (min {MIN_WIDTH}x{MIN_HEIGHT})\nPress c or Enter for compact mode, or q to quit"
+    );
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -929,4 +950,88 @@ fn center_by_display_width(text: &str, target_width: usize) -> String {
     let left_pad = total_pad / 2;
     let right_pad = total_pad - left_pad;
     format!("{}{}{}", " ".repeat(left_pad), text, " ".repeat(right_pad))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme::{palette::theme_by_id, ColorCapability, ThemeId};
+    use ratatui::{backend::TestBackend, Terminal};
+
+    fn render_text(width: u16, height: u16, view_mode: ViewMode) -> String {
+        let g = GregorianDate::new(2026, 12, 7).unwrap();
+        let today = DualDate {
+            gregorian: g,
+            jalali: g.to_jalali(),
+            weekday: g.weekday(),
+        };
+        let settings = ViewSettings::default();
+        let grid = MonthGrid::build_gregorian(2026, 12, today, &settings).unwrap();
+        let events = EventStore::default();
+        let theme = ResolvedTheme::from_theme(
+            &theme_by_id(ThemeId::PastelBloom),
+            ColorCapability::Monochrome,
+        );
+
+        let backend = TestBackend::new(width, height);
+        let mut terminal = Terminal::new(backend).unwrap();
+        let ctx = RenderContext {
+            grid: &grid,
+            year_grid: None,
+            focused_month: 12,
+            selected_day: today,
+            today,
+            settings: &settings,
+            events: &events,
+            load_warnings: &[],
+            view_mode,
+            jump_prompt: None,
+            theme: &theme,
+        };
+        terminal.draw(|f| render_app(f, &ctx)).unwrap();
+        let buf = terminal.backend().buffer();
+        let mut out = String::new();
+        for y in 0..buf.area.height {
+            for x in 0..buf.area.width {
+                out.push_str(buf[(x, y)].symbol());
+            }
+            out.push('\n');
+        }
+        out
+    }
+
+    #[test]
+    fn breakpoints_render_expected_sections() {
+        assert_eq!(
+            FullScreenBreakpoint::from_size(39, 16),
+            FullScreenBreakpoint::TooSmall
+        );
+        assert_eq!(
+            FullScreenBreakpoint::from_size(40, 16),
+            FullScreenBreakpoint::Small
+        );
+        assert_eq!(
+            FullScreenBreakpoint::from_size(90, 28),
+            FullScreenBreakpoint::Medium
+        );
+        assert_eq!(
+            FullScreenBreakpoint::from_size(160, 40),
+            FullScreenBreakpoint::VeryLarge
+        );
+
+        let too_small = render_text(39, 15, ViewMode::Month);
+        assert!(too_small.contains("Terminal too small"));
+        assert!(too_small.contains("compact mode"));
+
+        let small = render_text(40, 16, ViewMode::Month);
+        assert!(small.contains("December 2026"));
+        assert!(!small.contains("December 7 2026 / 16 Azar 1405"));
+
+        let medium = render_text(90, 28, ViewMode::Month);
+        assert!(medium.contains("December 7 2026 / 16 Azar 1405"));
+
+        let large = render_text(160, 40, ViewMode::Month);
+        assert!(large.contains("December 2026"));
+        assert!(large.contains("Upcoming Events"));
+    }
 }

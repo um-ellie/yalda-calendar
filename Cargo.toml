@@ -4,6 +4,14 @@ version = "0.1.0"
 edition = "2021"
 description = "A beautiful, colorful, terminal-only Gregorian and Jalali calendar"
 
+[[bin]]
+name = "yalda-calendar"
+path = "src/main.rs"
+
+[[bin]]
+name = "ycal"
+path = "src/bin/ycal.rs"
+
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 crossterm = "0.28"

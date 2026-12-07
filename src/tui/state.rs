@@ -8,6 +8,35 @@ use crate::calendar::{
 };
 use crate::events::EventStore;
 
+/// Responsive layout breakpoint for full-screen mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullScreenBreakpoint {
+    /// Below `40x16`: offers compact mode fallback or quit.
+    TooSmall,
+    /// `40x16` up to `< 90x28`: single month grid + footer.
+    Small,
+    /// `90x28` up to `< 160x40`: single month grid + day details panel + footer.
+    Medium,
+    /// `>= 160x40`: multi-month grid + day details + upcoming events list + footer.
+    VeryLarge,
+}
+
+impl FullScreenBreakpoint {
+    /// Determines the responsive breakpoint from `(width, height)` in columns and rows.
+    #[must_use]
+    pub const fn from_size(width: u16, height: u16) -> Self {
+        if width < 40 || height < 16 {
+            Self::TooSmall
+        } else if width >= 160 && height >= 40 {
+            Self::VeryLarge
+        } else if width >= 90 && height >= 28 {
+            Self::Medium
+        } else {
+            Self::Small
+        }
+    }
+}
+
 /// Top-level active screen view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ViewMode {
@@ -70,6 +99,8 @@ pub struct AppState {
     pub jump_prompt: Option<JumpPrompt>,
     /// Set to `true` when the user requests to exit.
     pub should_quit: bool,
+    /// Set to `true` when the user chooses compact fallback from a too-small terminal.
+    pub should_fallback_compact: bool,
 }
 
 impl AppState {
@@ -94,6 +125,7 @@ impl AppState {
             year_columns: 3,
             jump_prompt: None,
             should_quit: false,
+            should_fallback_compact: false,
         }
     }
 
@@ -272,14 +304,15 @@ impl AppState {
                     self.view_mode = ViewMode::Month;
                 }
             }
-            KeyCode::Char('y') => {
+            KeyCode::Char('1') => self.view_mode = ViewMode::Month,
+            KeyCode::Char('2') | KeyCode::Char('y') => {
                 self.view_mode = if self.view_mode == ViewMode::Year {
                     ViewMode::Month
                 } else {
                     ViewMode::Year
                 };
             }
-            KeyCode::Char('u') => {
+            KeyCode::Char('3') | KeyCode::Char('u') => {
                 self.view_mode = if self.view_mode == ViewMode::Upcoming {
                     ViewMode::Month
                 } else {

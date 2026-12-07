@@ -1,5 +1,6 @@
 //! Terminal user interface lifecycle, event loop, and guaranteed restoration.
 
+pub mod inline;
 pub mod render;
 pub mod state;
 
@@ -13,11 +14,11 @@ use crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, Terminal};
 
-use crate::calendar::{today, CalendarMode, ViewSettings};
+use crate::calendar::{today, CalendarMode, DigitStyle, ViewSettings};
 use crate::events::EventStore;
-use crate::theme::{ColorCapability, ThemeSettings};
+use crate::theme::{AppSettings, ColorCapability};
 use render::{render_app, year_columns_for_width, RenderContext};
-use state::{AppState, ViewMode};
+use state::{AppState, FullScreenBreakpoint, ViewMode};
 
 /// RAII guard that enters raw mode and alternate screen on creation,
 /// and restores the terminal to its normal state on drop.
@@ -82,10 +83,22 @@ pub fn run() -> io::Result<()> {
     let local_today = today().map_err(|e| io::Error::other(e.to_string()))?;
     let (events, mut warnings) = EventStore::load_default();
     let capability = ColorCapability::detect_from_env();
-    let theme_report = ThemeSettings::load_default(capability);
-    warnings.extend(theme_report.warnings);
-    let mut app_state = AppState::new(local_today, ViewSettings::default(), events, warnings);
-    let theme = theme_report.resolved;
+    let app_settings = AppSettings::load_default(capability);
+    warnings.extend(app_settings.warnings.clone());
+
+    let mut view_settings = ViewSettings::default();
+    if let Some(ws) = app_settings.week_start {
+        view_settings.gregorian_week_start = ws;
+    }
+    if app_settings.persian_digits {
+        view_settings.digit_style = DigitStyle::Persian;
+    }
+
+    let mut app_state = AppState::new(local_today, view_settings, events, warnings);
+    if let Some(primary) = app_settings.primary_calendar {
+        app_state.mode = primary;
+    }
+    let theme = app_settings.resolved_theme.clone();
 
     let mut guard = TerminalGuard::new()?;
 
@@ -134,13 +147,39 @@ pub fn run() -> io::Result<()> {
 
         if event::poll(Duration::from_millis(250))? {
             match event::read()? {
-                Event::Key(key) => app_state.handle_key(key),
+                Event::Key(key) => {
+                    let is_too_small = crossterm::terminal::size()
+                        .map(|(w, h)| {
+                            FullScreenBreakpoint::from_size(w, h) == FullScreenBreakpoint::TooSmall
+                        })
+                        .unwrap_or(false);
+                    if is_too_small
+                        && matches!(
+                            key.code,
+                            crossterm::event::KeyCode::Char('c') | crossterm::event::KeyCode::Enter
+                        )
+                    {
+                        app_state.should_fallback_compact = true;
+                        app_state.should_quit = true;
+                    } else {
+                        app_state.handle_key(key);
+                    }
+                }
                 Event::Resize(_, _) => {
                     // Loop immediately redraws at the new terminal dimensions.
                 }
                 _ => {}
             }
         }
+    }
+
+    let fallback = app_state.should_fallback_compact;
+    drop(guard);
+
+    if fallback {
+        let out = crate::cli::compact::render_compact(&crate::cli::CompactOptions::default())
+            .map_err(io::Error::other)?;
+        println!("{out}");
     }
 
     Ok(())

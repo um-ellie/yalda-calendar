@@ -13,7 +13,7 @@ pub mod weekday;
 use chrono::Datelike;
 
 pub use error::DateError;
-pub use format::{format_digits, format_number, DigitStyle};
+pub use format::{format_digits, format_number, parse_date_target_tokens, DateTarget, DigitStyle};
 pub use gregorian::GregorianDate;
 pub use grid::{
     clamp_gregorian_month, clamp_jalali_month, parse_jump_date, CalendarMode, DayCell, MonthGrid,

@@ -151,7 +151,7 @@ fn selected_day_detail_panel_displays_persian_and_english_events() {
 
     let buf = render_to_buffer(
         90,
-        25,
+        28,
         &grid,
         selected,
         today,

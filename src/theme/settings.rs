@@ -9,6 +9,223 @@ use serde::Deserialize;
 use super::color::parse_color;
 use super::palette::theme_by_id;
 use super::{ColorCapability, ResolvedTheme, Theme, ThemeId};
+use crate::calendar::{CalendarMode, WeekStart};
+
+/// Active execution mode for the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DisplayMode {
+    /// Fast, non-interactive, scrollback-friendly compact output.
+    Compact,
+    /// Rich full-screen interactive TUI using the alternate screen.
+    #[default]
+    FullScreen,
+    /// Compact inline interactive mode (~10-12 lines in normal terminal flow).
+    CompactInteractive,
+}
+
+/// Compact calendar layout arrangement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CompactLayout {
+    /// Automatically choose `Dual`, `Merged`, or `Single` based on output width.
+    #[default]
+    Auto,
+    /// Two side-by-side month grids (Gregorian and Jalali) with independent week starts.
+    Dual,
+    /// Single grid showing both Gregorian and Jalali day numbers in each cell.
+    Merged,
+    /// Single primary calendar grid in the smallest possible footprint.
+    Single,
+}
+
+/// Unified user preferences loaded from `settings.toml` with per-key fault tolerance.
+#[derive(Debug, Clone)]
+pub struct AppSettings {
+    /// Optional default display mode (`compact` or `full`).
+    pub default_mode: Option<DisplayMode>,
+    /// Optional default compact layout (`auto`, `dual`, `merged`, `single`).
+    pub layout: Option<CompactLayout>,
+    /// Optional primary calendar (`gregorian` or `jalali`).
+    pub primary_calendar: Option<CalendarMode>,
+    /// Optional Gregorian week start (`saturday`, `sunday`, `monday`).
+    pub week_start: Option<WeekStart>,
+    /// Whether compact mode includes month events by default.
+    pub show_events: bool,
+    /// Whether digits render in Persian (`۰`–`۹`) by default.
+    pub persian_digits: bool,
+    /// Resolved theme ready for rendering.
+    pub resolved_theme: ResolvedTheme,
+    /// Non-fatal warnings from unknown keys or invalid values.
+    pub warnings: Vec<String>,
+}
+
+impl AppSettings {
+    /// Returns built-in defaults with the default theme for `cap`.
+    #[must_use]
+    pub fn defaults(cap: ColorCapability) -> Self {
+        Self {
+            default_mode: None,
+            layout: None,
+            primary_calendar: None,
+            week_start: None,
+            show_events: false,
+            persian_digits: false,
+            resolved_theme: ResolvedTheme::from_theme(&theme_by_id(ThemeId::PastelBloom), cap),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Loads `settings.toml` from the default config path and resolves it for `cap`.
+    #[must_use]
+    pub fn load_default(cap: ColorCapability) -> Self {
+        match ThemeSettings::default_path() {
+            Some(path) => Self::load_from_path(&path, cap),
+            None => Self::defaults(cap),
+        }
+    }
+
+    /// Loads `settings.toml` from an explicit `path` with per-key fault tolerance.
+    #[must_use]
+    pub fn load_from_path(path: &Path, cap: ColorCapability) -> Self {
+        let path_label = path.display().to_string();
+        let content = match fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Self::defaults(cap);
+            }
+            Err(err) => {
+                let mut out = Self::defaults(cap);
+                out.warnings
+                    .push(format!("Could not read {path_label}: {err}"));
+                return out;
+            }
+        };
+        Self::from_toml_str_with_path(&content, &path_label, cap)
+    }
+
+    /// Parses TOML text using `path_label` in warnings, ignoring invalid/unknown keys individually.
+    #[must_use]
+    pub fn from_toml_str_with_path(toml_str: &str, path_label: &str, cap: ColorCapability) -> Self {
+        let mut settings = Self::defaults(cap);
+        let table: toml::Table = match toml::from_str(toml_str) {
+            Ok(t) => t,
+            Err(err) => {
+                settings.warnings.push(format!(
+                    "{path_label}: invalid TOML ({err}); using defaults"
+                ));
+                return settings;
+            }
+        };
+
+        let mut theme_id = ThemeId::PastelBloom;
+        let mut overrides: Vec<(String, String)> = Vec::new();
+
+        for (key, val) in &table {
+            match key.as_str() {
+                "default_mode" => match val.as_str().map(str::trim).map(str::to_ascii_lowercase) {
+                    Some(ref s) if s == "compact" => settings.default_mode = Some(DisplayMode::Compact),
+                    Some(ref s) if s == "full" || s == "fullscreen" => {
+                        settings.default_mode = Some(DisplayMode::FullScreen);
+                    }
+                    _ => settings.warnings.push(format!(
+                        "{path_label}: invalid value for '{key}'; expected 'compact' or 'full'"
+                    )),
+                },
+                "layout" => match val.as_str().map(str::trim).map(str::to_ascii_lowercase) {
+                    Some(ref s) if s == "auto" => settings.layout = Some(CompactLayout::Auto),
+                    Some(ref s) if s == "dual" => settings.layout = Some(CompactLayout::Dual),
+                    Some(ref s) if s == "merged" => settings.layout = Some(CompactLayout::Merged),
+                    Some(ref s) if s == "single" => settings.layout = Some(CompactLayout::Single),
+                    _ => settings.warnings.push(format!(
+                        "{path_label}: invalid value for '{key}'; expected 'auto', 'dual', 'merged', or 'single'"
+                    )),
+                },
+                "primary_calendar" => {
+                    match val.as_str().map(str::trim).map(str::to_ascii_lowercase) {
+                        Some(ref s) if s == "gregorian" => {
+                            settings.primary_calendar = Some(CalendarMode::GregorianPrimary);
+                        }
+                        Some(ref s) if s == "jalali" => {
+                            settings.primary_calendar = Some(CalendarMode::JalaliPrimary);
+                        }
+                        _ => settings.warnings.push(format!(
+                            "{path_label}: invalid value for '{key}'; expected 'gregorian' or 'jalali'"
+                        )),
+                    }
+                }
+                "week_start" => match val.as_str().map(str::trim).map(str::to_ascii_lowercase) {
+                    Some(ref s) if s == "saturday" => settings.week_start = Some(WeekStart::Saturday),
+                    Some(ref s) if s == "sunday" => settings.week_start = Some(WeekStart::Sunday),
+                    Some(ref s) if s == "monday" => settings.week_start = Some(WeekStart::Monday),
+                    _ => settings.warnings.push(format!(
+                        "{path_label}: invalid value for '{key}'; expected 'saturday', 'sunday', or 'monday'"
+                    )),
+                },
+                "show_events" => match val.as_bool() {
+                    Some(b) => settings.show_events = b,
+                    None => settings.warnings.push(format!(
+                        "{path_label}: invalid value for '{key}'; expected boolean"
+                    )),
+                },
+                "persian_digits" => match val.as_bool() {
+                    Some(b) => settings.persian_digits = b,
+                    None => settings.warnings.push(format!(
+                        "{path_label}: invalid value for '{key}'; expected boolean"
+                    )),
+                },
+                "theme" => match val.as_str() {
+                    Some(name) => match ThemeId::from_key(name) {
+                        Some(id) => theme_id = id,
+                        None => settings.warnings.push(format!(
+                            "{path_label}: unknown theme '{name}' for 'theme'; falling back to 'pastel-bloom'"
+                        )),
+                    },
+                    None => settings.warnings.push(format!(
+                        "{path_label}: invalid value for 'theme'; expected string"
+                    )),
+                },
+                "theme_overrides" => match val.as_table() {
+                    Some(tbl) => {
+                        for (role, color_val) in tbl {
+                            if let Some(s) = color_val.as_str() {
+                                overrides.push((role.clone(), s.to_owned()));
+                            } else {
+                                settings.warnings.push(format!(
+                                    "{path_label}: invalid value for 'theme_overrides.{role}'; expected color string"
+                                ));
+                            }
+                        }
+                    }
+                    None => settings.warnings.push(format!(
+                        "{path_label}: invalid value for 'theme_overrides'; expected table"
+                    )),
+                },
+                unknown => {
+                    settings.warnings.push(format!(
+                        "{path_label}: unknown setting '{unknown}' ignored"
+                    ));
+                }
+            }
+        }
+
+        let mut theme = theme_by_id(theme_id);
+        for (role, value) in overrides {
+            match parse_color(&value) {
+                Ok(color) => {
+                    if !apply_role_override(&mut theme, &role, color) {
+                        settings.warnings.push(format!(
+                            "{path_label}: unknown theme_overrides key '{role}' ignored"
+                        ));
+                    }
+                }
+                Err(err) => settings.warnings.push(format!(
+                    "{path_label}: invalid color for 'theme_overrides.{role}': {err}"
+                )),
+            }
+        }
+        settings.resolved_theme = ResolvedTheme::from_theme(&theme, cap);
+        settings
+    }
+}
 
 /// Deserialized user theme preferences from `settings.toml`.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
@@ -221,5 +438,32 @@ mod tests {
         let report = ThemeSettings::from_toml_str(toml, ColorCapability::Truecolor);
         assert_eq!(report.resolved.id, ThemeId::PastelBloom);
         assert_eq!(report.warnings.len(), 3);
+    }
+
+    #[test]
+    fn app_settings_valid_fields_and_fault_tolerant_unknowns() {
+        let toml = r##"
+            default_mode = "compact"
+            layout = "merged"
+            primary_calendar = "jalali"
+            week_start = "monday"
+            show_events = true
+            persian_digits = "not-a-bool"
+            unknown_key = 42
+        "##;
+        let s = AppSettings::from_toml_str_with_path(
+            toml,
+            "/tmp/settings.toml",
+            ColorCapability::Truecolor,
+        );
+        assert_eq!(s.default_mode, Some(DisplayMode::Compact));
+        assert_eq!(s.layout, Some(CompactLayout::Merged));
+        assert_eq!(s.primary_calendar, Some(CalendarMode::JalaliPrimary));
+        assert_eq!(s.week_start, Some(WeekStart::Monday));
+        assert!(s.show_events);
+        assert!(!s.persian_digits);
+        assert_eq!(s.warnings.len(), 2);
+        assert!(s.warnings[0].contains("/tmp/settings.toml"));
+        assert!(s.warnings[1].contains("/tmp/settings.toml"));
     }
 }

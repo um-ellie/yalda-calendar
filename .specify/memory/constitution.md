@@ -1,19 +1,10 @@
 <!--
 Sync Impact Report:
-- Version change: (initial template) -> 1.0.0
-- Modified principles: Replaced template placeholders with 8 core principles:
-  - I. Language and Platform
-  - II. Date Correctness
-  - III. Content Policy
-  - IV. Visual Quality
-  - V. Persian Text Handling
-  - VI. Code Quality
-  - VII. Project Language
-  - VIII. Simplicity and Growth
+- Version change: 1.1.0 -> 1.2.0
+- Modified principles: None
 - Added sections:
-  - Technical Constraints
-  - Development Workflow and Quality Gates
-  - Governance
+  - X. Documentation and Repository Hygiene (under Core Principles)
+  - Required Documentation & Repository Hygiene Gate (under Development Workflow and Quality Gates)
 - Removed sections: None
 - Follow-up TODOs: None
 -->
@@ -125,6 +116,47 @@ The dependency tree SHOULD remain minimal, preferring a few well-chosen, well-ma
 crates over many small dependencies. Startup time MUST stay under 100 ms, and navigation
 between months MUST feel instantaneous.
 
+### IX. Quick Access First
+
+Every feature MUST be reachable with very few keystrokes, both through concise command-line
+flags or subcommands and through direct, minimal keybindings in interactive mode.
+
+The application MUST provide both a fast, non-interactive, scrollback-friendly output mode and
+a rich full-screen interactive mode. Both modes MUST share the same date logic, event data,
+and central theme definition so calculations, content, and styling remain consistent.
+
+Configuration precedence MUST be strictly deterministic: command-line flags MUST always
+override user settings, and user settings MUST always override built-in defaults.
+
+### X. Documentation and Repository Hygiene
+
+Documentation and repository hygiene are mandatory parts of every change (new feature,
+changed behavior, bug fix, renamed or removed file, new dependency, or new setting). Before
+any task is considered done, the following checklist MUST be executed:
+
+1. **`README.md` Accuracy**: Whenever a change adds, removes, or alters user-visible behavior
+   (commands, flags, short aliases, keyboard shortcuts, modes, settings keys and defaults,
+   supported terminals, output formats, install/build/test steps, or requirements),
+   `README.md` MUST be updated in the same change. It MUST stay accurate, concise, and in
+   English (description, features, installation, quick start, usage reference, settings
+   reference, themes, events data files, development/testing instructions, and license/credits
+   if present), with stale statements removed and examples kept runnable and consistent with
+   real `--help` output. If unsure what to write, ask instead of leaving `README.md` outdated.
+2. **`.gitignore` Hygiene**: Whenever a change introduces new generated, local, or private
+   files (build artifacts, caches, logs, generated test snapshots, editor/OS files, local
+   settings or personal data files, temporary files), matching patterns MUST be added to
+   `.gitignore` in the same change. Build artifacts (`target/`), secrets, and personal local
+   configuration MUST NEVER be committed; versioned project files (source code, `Cargo.lock`
+   for this binary project, shipped event data files, tests, docs, and spec files) MUST NOT
+   be ignored.
+3. **Synchronized Metadata & References**: `--help` text, `--version` output, `Cargo.toml`
+   metadata (name, version, description, license, binary names), `CHANGELOG.md` (if present,
+   adding a short entry for every user-visible change), and shipped sample settings/data files
+   MUST stay in sync with the codebase.
+4. **Completion Reporting**: At the end of each task, the final message MUST explicitly state
+   which of these files were updated and why, or state `"README/.gitignore checked: no changes
+   needed"` with a one-line reason. Silently skipping this check is prohibited.
+
 ## Technical Constraints
 
 - **Target Runtime**: Native Rust binary (`yalda-calendar`) for Linux (primary) and Unix-like
@@ -144,6 +176,10 @@ between months MUST feel instantaneous.
   boundary tests, event-loading tests, and UI snapshot tests.
 - **Content Audit**: Every new data file, fixture, and documentation update MUST be verified
   against Section III (Content Policy) and Section I (no `dual-cal` references).
+- **Documentation & Hygiene Gate (Definition of Done)**: Every implementation plan, task
+  list, and implementation MUST include and complete the Section X checklist (`README.md`,
+  `.gitignore`, `--help`/`--version`/`Cargo.toml`/`CHANGELOG.md`/sample files sync, and
+  explicit completion reporting) before a task is marked done.
 
 ## Governance
 
@@ -157,4 +193,4 @@ accompanied by a semantic version bump (`MAJOR.MINOR.PATCH`):
 All specifications, implementation plans, tasks, and code reviews MUST verify compliance with
 this constitution, and any intentional exception or complexity MUST be explicitly justified.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.2.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
