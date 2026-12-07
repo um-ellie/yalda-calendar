@@ -1,14 +1,56 @@
-target/
+# Rust / Cargo build artifacts
+/target/
 debug/
 release/
-*.rs.bk
+**/*.rs.bk
 *.rlib
+*.rmeta
+*.pdb
 *.prof*
-.idea/
-.vscode/
+*.profraw
+*.profdata
+
+# Coverage & profiling reports
+coverage/
+lcov.info
+*.gcno
+*.gcda
+*.gcov
+
+# Logs & temporary files
 *.log
-.env*
-.DS_Store
-Thumbs.db
 *.tmp
+*.bak
+*.orig
+*.rej
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.iml
 *.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows system files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Linux desktop thumbnails
+.directory
