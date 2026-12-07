@@ -1,0 +1,8 @@
+[package]
+name = "yalda-calendar"
+version = "0.1.0"
+edition = "2021"
+description = "A beautiful, colorful, terminal-only Gregorian and Jalali calendar"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
