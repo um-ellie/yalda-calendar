@@ -157,9 +157,25 @@ pub fn execute_command_with_tty(cmd: CliCommand, is_tty: bool) -> Result<String,
             month,
             format,
         } => {
+            let cap = if is_tty {
+                ColorCapability::detect_from_env()
+            } else {
+                ColorCapability::Monochrome
+            };
+            let app_settings = crate::theme::AppSettings::load_default(cap);
+            for w in &app_settings.warnings {
+                eprintln!("{w}");
+            }
             let now = today().map_err(|e| e.to_string())?;
-            let (mode, year, m) = resolve_month_target(calendar, month.as_deref(), now)?;
-            let settings = ViewSettings::default();
+            let effective_cal = calendar.or(app_settings.primary_calendar);
+            let (mode, year, m) = resolve_month_target(effective_cal, month.as_deref(), now)?;
+            let mut settings = ViewSettings::default();
+            if let Some(ws) = app_settings.week_start {
+                settings.gregorian_week_start = ws;
+            }
+            if app_settings.persian_digits {
+                settings.digit_style = crate::calendar::DigitStyle::Persian;
+            }
             let grid = match mode {
                 CalendarMode::GregorianPrimary => {
                     MonthGrid::build_gregorian(year, m, now, &settings)
@@ -172,7 +188,10 @@ pub fn execute_command_with_tty(cmd: CliCommand, is_tty: bool) -> Result<String,
             match format {
                 OutputFormat::Json => Ok(json::month_json(&grid)),
                 OutputFormat::Text => {
-                    let (store, _) = EventStore::load_default();
+                    let (store, event_warnings) = EventStore::load_default();
+                    for w in &event_warnings {
+                        eprintln!("{w}");
+                    }
                     Ok(format_static_month(&grid, &store, &colorizer))
                 }
             }
@@ -316,7 +335,17 @@ fn format_static_month(grid: &MonthGrid, store: &EventStore, colorizer: &CliColo
         colorizer.paint(colorizer.theme.weekday_header, &weekday_row)
     ));
 
-    let year_events = store.events_in_gregorian_year_range(1900, 2100);
+    let (min_g_year, max_g_year) = grid
+        .weeks
+        .iter()
+        .flatten()
+        .filter_map(|c| c.dual.map(|d| d.gregorian.year()))
+        .fold((i32::MAX, i32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    let year_events = if min_g_year <= max_g_year {
+        store.events_in_gregorian_year_range(min_g_year, max_g_year)
+    } else {
+        std::collections::HashMap::new()
+    };
     for week in &grid.weeks {
         let mut cells = Vec::with_capacity(7);
         for cell in week {

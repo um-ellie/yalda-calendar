@@ -126,8 +126,15 @@ impl AppSettings {
                     Some(ref s) if s == "full" || s == "fullscreen" => {
                         settings.default_mode = Some(DisplayMode::FullScreen);
                     }
+                    Some(ref s)
+                        if s == "inline"
+                            || s == "compact_interactive"
+                            || s == "compact-interactive" =>
+                    {
+                        settings.default_mode = Some(DisplayMode::CompactInteractive);
+                    }
                     _ => settings.warnings.push(format!(
-                        "{path_label}: invalid value for '{key}'; expected 'compact' or 'full'"
+                        "{path_label}: invalid value for '{key}'; expected 'compact', 'full', or 'inline'"
                     )),
                 },
                 "layout" => match val.as_str().map(str::trim).map(str::to_ascii_lowercase) {

@@ -11,10 +11,12 @@ use crossterm::{
 };
 
 use crate::calendar::{
-    clamp_gregorian_month, clamp_jalali_month, today, CalendarMode, DualDate, GregorianDate,
-    JalaliDate,
+    clamp_gregorian_month, clamp_jalali_month, parse_date_target_tokens, today, CalendarMode,
+    DualDate, GregorianDate, JalaliDate,
 };
-use crate::cli::compact::{render_compact, render_compact_with, resolve_output_width};
+use crate::cli::compact::{
+    render_compact, render_compact_with, resolve_focus, resolve_output_width,
+};
 use crate::cli::CompactOptions;
 use crate::events::EventStore;
 use crate::theme::{AppSettings, ColorCapability};
@@ -76,7 +78,9 @@ impl InlineState {
                 }
             }
             CalendarMode::JalaliPrimary => {
-                if let Ok(j) = JalaliDate::new(self.year, self.month, 1) {
+                if let Some(j) =
+                    (1..=31).find_map(|d| JalaliDate::new(self.year, self.month, d).ok())
+                {
                     let g = j.to_gregorian();
                     self.primary = CalendarMode::GregorianPrimary;
                     self.year = g.year();
@@ -149,6 +153,7 @@ pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
         return Ok(());
     }
 
+    crate::tui::install_panic_hook();
     let Ok(guard) = InlineRawGuard::enter() else {
         let out = render_compact(opts).map_err(io::Error::other)?;
         println!("{out}");
@@ -157,13 +162,33 @@ pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
 
     let cap = ColorCapability::detect_from_env();
     let settings = AppSettings::load_default(cap);
+    for w in &settings.warnings {
+        eprintln!("{w}");
+    }
     let local_today = today().map_err(|e| io::Error::other(e.to_string()))?;
-    let (events, _) = EventStore::load_default();
+    let (events, event_warnings) = EventStore::load_default();
+    for w in &event_warnings {
+        eprintln!("{w}");
+    }
     let primary = opts
         .primary_calendar
         .or(settings.primary_calendar)
         .unwrap_or(CalendarMode::GregorianPrimary);
-    let mut state = InlineState::new(primary, local_today);
+    let mut state = if opts.target_tokens.is_empty() {
+        InlineState::new(primary, local_today)
+    } else {
+        let target =
+            parse_date_target_tokens(&opts.target_tokens, primary).map_err(io::Error::other)?;
+        let (focus_cal, focus_year, focus_month, _) =
+            resolve_focus(target, primary, local_today).map_err(io::Error::other)?;
+        InlineState {
+            primary: focus_cal,
+            year: focus_year,
+            month: focus_month,
+            today: local_today,
+            should_quit: false,
+        }
+    };
 
     let mut prev_lines: u16 = 0;
     let mut stdout = io::stdout();
@@ -254,5 +279,19 @@ mod tests {
 
         st.handle_key(KeyEvent::from(KeyCode::Esc));
         assert!(st.should_quit);
+    }
+
+    #[test]
+    fn inline_toggle_works_on_boundary_jalali_1278_10() {
+        let mut st = InlineState {
+            primary: CalendarMode::JalaliPrimary,
+            year: 1278,
+            month: 10,
+            today: sample_today(),
+            should_quit: false,
+        };
+        st.toggle_primary();
+        assert_eq!(st.primary, CalendarMode::GregorianPrimary);
+        assert_eq!((st.year, st.month), (1900, 1));
     }
 }

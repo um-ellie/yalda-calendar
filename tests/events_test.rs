@@ -190,3 +190,28 @@ fn unique_temp_dir(prefix: &str) -> PathBuf {
         .as_nanos();
     std::env::temp_dir().join(format!("{prefix}_{pid}_{nanos}"))
 }
+
+#[test]
+fn loader_sanitizes_terminal_control_characters_in_events() {
+    let toml = r#"
+[[events]]
+name_en = "Safe\u001b[31m Event\nName"
+name_fa = "جشن\u001b[0m\tتست"
+description = "Line1\r\nLine2\u0007!"
+category = "iranian_festival"
+[events.rule]
+type = "fixed_jalali"
+month = 1
+day = 1
+"#;
+    let mut report = EventLoadReport::default();
+    loader::parse_toml_into_report("esc.toml", toml, &mut report);
+    assert_eq!(report.events.len(), 1);
+    let ev = &report.events[0];
+    assert!(!ev.name_en.contains('\x1b'));
+    assert!(!ev.name_en.contains('\n'));
+    assert_eq!(ev.name_en, "Safe[31m Event Name");
+    assert!(!ev.name_fa.as_deref().unwrap().contains('\x1b'));
+    assert!(!ev.description.contains('\x07'));
+    assert!(!ev.description.contains('\r'));
+}

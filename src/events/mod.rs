@@ -166,9 +166,11 @@ impl EventStore {
     #[must_use]
     pub fn upcoming_events(&self, from: DualDate, days: u16) -> Vec<EventOccurrence> {
         let start_jdn = from.gregorian.to_jdn();
-        let end_jdn = start_jdn + i32::from(days);
+        let end_jdn = start_jdn.saturating_add(i32::from(days));
+        let clamped_end_jdn = end_jdn.min(crate::calendar::gregorian::MAX_JDN);
+        let end_year = GregorianDate::from_jdn_unchecked(clamped_end_jdn).year();
         let min_year = from.gregorian.year().max(MIN_GREGORIAN_YEAR);
-        let max_year = (from.gregorian.year() + 1).min(MAX_GREGORIAN_YEAR);
+        let max_year = end_year.clamp(min_year, MAX_GREGORIAN_YEAR);
 
         let mut occurrences = Vec::new();
         for year in min_year..=max_year {
@@ -250,5 +252,18 @@ mod tests {
         assert!(store
             .find_next_occurrence(from, "nonexistent-event")
             .is_none());
+    }
+
+    #[test]
+    fn upcoming_events_covers_multi_year_ranges() {
+        let store = sample_store();
+        let jan_1 = GregorianDate::new(2026, 1, 1).unwrap();
+        let from = DualDate {
+            gregorian: jan_1,
+            jalali: jan_1.to_jalali(),
+            weekday: jan_1.weekday(),
+        };
+        let occs = store.upcoming_events(from, 800);
+        assert!(occs.iter().any(|o| o.date.gregorian.year() == 2028));
     }
 }

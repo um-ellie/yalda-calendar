@@ -271,7 +271,7 @@ pub fn nearest_ansi16(r: u8, g: u8, b: u8) -> Ansi16Color {
 pub fn parse_color(input: &str) -> Result<ThemeColor, String> {
     let trimmed = input.trim();
     if let Some(hex) = trimmed.strip_prefix('#') {
-        if hex.len() != 6 {
+        if hex.len() != 6 || !hex.is_ascii() {
             return Err(format!("expected #RRGGBB hex color, got '{trimmed}'"));
         }
         let r = u8::from_str_radix(&hex[0..2], 16)
@@ -391,6 +391,7 @@ mod tests {
         assert_eq!(r.to_ratatui_color(ColorCapability::Monochrome), None);
 
         assert!(parse_color("#12345").is_err());
+        assert!(parse_color("#aیکb").is_err());
         assert!(parse_color("not-a-color").is_err());
     }
 

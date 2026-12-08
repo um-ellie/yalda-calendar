@@ -519,4 +519,18 @@ run_inst "${sb}" --uninstall --yes >/dev/null
 [ ! -e "${sb}/home/.local/share/man/man1/yalda-calendar.1" ] || fail "24. yalda-calendar.1 left after uninstall"
 pass "24. Man pages installed, resolved via man, and removed on --uninstall"
 
-echo "All 24 installer scenarios passed!"
+# 25. Security hardening: reject malformed --version, unsafe XDG_BIN_HOME, and file:// YC_BASE_URL
+sb=$(new_sandbox "sec-hardening")
+printf '# sec\n' > "${sb}/home/.bashrc"
+if run_inst "${sb}" --dry-run --version "../../bad" >/dev/null 2>&1; then
+    fail "25a. Malformed --version should have failed"
+fi
+if env -i PATH="${MOCK_BIN}:${PATH}" HOME="${sb}/home" XDG_BIN_HOME='/tmp/$(id)' YC_FIXTURES="${FIXTURES}" sh "${INSTALL_SCRIPT}" --yes --shell bash >/dev/null 2>&1; then
+    fail "25b. Unsafe XDG_BIN_HOME should have been rejected"
+fi
+if env -i PATH="${MOCK_BIN}:${PATH}" HOME="${sb}/home" YC_BASE_URL="file:///etc/passwd" sh "${INSTALL_SCRIPT}" --dry-run >/dev/null 2>&1; then
+    fail "25c. file:// YC_BASE_URL should have been rejected"
+fi
+pass "25. Rejects malformed --version, unsafe XDG_BIN_HOME, and file:// YC_BASE_URL"
+
+echo "All 25 installer scenarios passed!"

@@ -289,13 +289,39 @@ yc_require_https_url() {
         https://*)
             return 0
             ;;
-        *)
+        http://*)
             if [ -n "${YC_BASE_URL:-}" ]; then
                 return 0
             fi
             yc_fail "Refusing non-HTTPS URL: $1"
             ;;
+        *)
+            yc_fail "Refusing unsupported URL scheme: $1"
+            ;;
     esac
+}
+
+yc_validate_version_tag() {
+    case "$1" in
+        v[0-9]*.[0-9]*.[0-9]*)
+            if printf '%s\n' "$1" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                return 0
+            fi
+            ;;
+    esac
+    yc_fail "Invalid release tag '$1'. Expected semantic version like v1.0.0."
+}
+
+yc_validate_safe_path_for_shell() {
+    case "$1" in
+        *'"'*|*'$'*|*'`'*|*\\*)
+            yc_fail "Refusing to write unsafe path '$1' into shell startup file."
+            ;;
+    esac
+    YC_NL_CHECK=$(printf '%s' "$1" | wc -l | awk '{print $1}')
+    if [ "${YC_NL_CHECK}" -ne 0 ]; then
+        yc_fail "Refusing to write multiline path into shell startup file."
+    fi
 }
 
 yc_resolve_latest_tag() {
@@ -304,7 +330,7 @@ yc_resolve_latest_tag() {
 
     if [ "${YC_DL}" = "curl" ]; then
         if [ -n "${YC_BASE_URL:-}" ]; then
-            YC_FINAL_URL=$(curl -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
+            YC_FINAL_URL=$(curl --proto '=http,https' -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
         else
             YC_FINAL_URL=$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
         fi
@@ -330,7 +356,7 @@ yc_http_get_stdout() {
     yc_require_https_url "$1"
     if [ "${YC_DL}" = "curl" ]; then
         if [ -n "${YC_BASE_URL:-}" ]; then
-            curl -fsSL "$1"
+            curl --proto '=http,https' -fsSL "$1"
         else
             curl --proto '=https' --tlsv1.2 -fsSL "$1"
         fi
@@ -347,7 +373,7 @@ yc_http_download_file() {
     yc_require_https_url "$1"
     if [ "${YC_DL}" = "curl" ]; then
         if [ -n "${YC_BASE_URL:-}" ]; then
-            curl -fsSL -o "$2" "$1"
+            curl --proto '=http,https' -fsSL -o "$2" "$1"
         else
             curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
         fi
@@ -719,6 +745,7 @@ yc_resolve_symlink_target() {
 
 yc_append_shell_block() {
     YC_TARGET="$1"
+    yc_validate_safe_path_for_shell "${YC_BIN_DIR}"
     YC_REAL_TARGET=$(yc_resolve_symlink_target "${YC_TARGET}")
     YC_IS_SYMLINK=0
     if [ -L "${YC_TARGET}" ]; then
@@ -737,6 +764,14 @@ yc_append_shell_block() {
     if [ -f "${YC_REAL_TARGET}" ]; then
         YC_STAMP=$(date +%Y%m%d%H%M%S)
         YC_BACKUP_PATH="${YC_REAL_TARGET}.bak.${YC_STAMP}"
+        if [ -e "${YC_BACKUP_PATH}" ]; then
+            YC_BACKUP_PATH="${YC_REAL_TARGET}.bak.${YC_STAMP}.$$"
+        fi
+        YC_BAK_IDX=1
+        while [ -e "${YC_BACKUP_PATH}" ]; do
+            YC_BACKUP_PATH="${YC_REAL_TARGET}.bak.${YC_STAMP}.$$.${YC_BAK_IDX}"
+            YC_BAK_IDX=$((YC_BAK_IDX + 1))
+        done
         cp -p "${YC_REAL_TARGET}" "${YC_BACKUP_PATH}" || yc_fail "Could not back up ${YC_REAL_TARGET}."
         yc_record_rollback "RESTORE_FILE" "${YC_REAL_TARGET}" "${YC_BACKUP_PATH}"
         YC_BACKUP_USED="${YC_BACKUP_PATH}"
@@ -950,7 +985,7 @@ yc_atomic_install_file() {
     YC_SRC="$1"
     YC_DST="$2"
     YC_MODE="$3"
-    YC_TMP_DST="${YC_DST}.tmp.$$"
+    YC_TMP_DST=$(mktemp "${YC_DST}.tmp.XXXXXX") || yc_fail "Could not create staging file for ${YC_DST}."
 
     if [ -f "${YC_DST}" ]; then
         YC_BIN_BAK="${YC_TMP_DIR}/$(basename "${YC_DST}").prev"
@@ -1236,10 +1271,12 @@ yc_cmd_install() {
 
     if [ -n "${YC_REQ_VERSION}" ]; then
         YC_VERSION=$(yc_normalize_version "${YC_REQ_VERSION}")
+        yc_validate_version_tag "${YC_VERSION}"
     else
         yc_info "Checking latest Yalda Calendar release..."
         yc_resolve_latest_tag
         YC_VERSION=$(yc_normalize_version "${YC_TAG}")
+        yc_validate_version_tag "${YC_VERSION}"
     fi
 
     if [ -n "${YC_INSTALLED_VERSION}" ] && [ -z "${YC_REQ_VERSION}" ]; then

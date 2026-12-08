@@ -377,11 +377,14 @@ pub fn parse_jump_date(input: &str, default_mode: CalendarMode) -> Result<DualDa
 /// Clamps a Gregorian `(year, month)` to `1900-01..=2100-12`.
 #[must_use]
 pub fn clamp_gregorian_month(year: i32, month: i32) -> (i32, u8) {
-    let total_months = year * 12 + (month - 1);
-    let min_months = MIN_GREGORIAN_YEAR * 12;
-    let max_months = MAX_GREGORIAN_YEAR * 12 + 11;
+    let total_months = i64::from(year) * 12 + (i64::from(month) - 1);
+    let min_months = i64::from(MIN_GREGORIAN_YEAR) * 12;
+    let max_months = i64::from(MAX_GREGORIAN_YEAR) * 12 + 11;
     let clamped = total_months.clamp(min_months, max_months);
-    (clamped.div_euclid(12), (clamped.rem_euclid(12) + 1) as u8)
+    (
+        clamped.div_euclid(12) as i32,
+        (clamped.rem_euclid(12) + 1) as u8,
+    )
 }
 
 /// Clamps a Jalali `(year, month)` to `1278-10..=1479-10`.
@@ -394,11 +397,14 @@ pub fn clamp_jalali_month(year: i32, month: i32) -> (i32, u8) {
         .expect("MAX_GREGORIAN_YEAR is valid")
         .to_jalali();
 
-    let total_months = year * 12 + (month - 1);
-    let min_months = min_date.year() * 12 + i32::from(min_date.month() - 1);
-    let max_months = max_date.year() * 12 + i32::from(max_date.month() - 1);
+    let total_months = i64::from(year) * 12 + (i64::from(month) - 1);
+    let min_months = i64::from(min_date.year()) * 12 + i64::from(min_date.month() - 1);
+    let max_months = i64::from(max_date.year()) * 12 + i64::from(max_date.month() - 1);
     let clamped = total_months.clamp(min_months, max_months);
-    (clamped.div_euclid(12), (clamped.rem_euclid(12) + 1) as u8)
+    (
+        clamped.div_euclid(12) as i32,
+        (clamped.rem_euclid(12) + 1) as u8,
+    )
 }
 
 fn valid_jalali_day_bounds(year: i32, month: u8, total_days: u8) -> Result<(u8, u8), DateError> {

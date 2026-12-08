@@ -241,7 +241,7 @@ pub fn render_compact_with(
     Ok(lines.join("\n"))
 }
 
-fn resolve_focus(
+pub(crate) fn resolve_focus(
     target: DateTarget,
     primary: CalendarMode,
     local_today: DualDate,
@@ -554,8 +554,9 @@ fn matching_secondary_month(
                     local_today.gregorian.month(),
                 ));
             }
-            let first = JalaliDate::new(year, month, 1)
-                .map_err(|e| e.to_string())?
+            let first = (1..=31)
+                .find_map(|d| JalaliDate::new(year, month, d).ok())
+                .ok_or_else(|| format!("Jalali {year:04}-{month:02} is out of range"))?
                 .to_gregorian();
             Ok((CalendarMode::GregorianPrimary, first.year(), first.month()))
         }
@@ -606,15 +607,21 @@ fn render_year_compact(
     let title = format_number(year, settings.digit_style);
     out.push(painter.paint(painter.theme.header_primary, &title));
     let mut blocks = Vec::with_capacity(12);
+    let mut last_err = None;
     for m in 1..=12 {
-        let grid = build_month_grid(cal, year, m, local_today, settings)?;
-        blocks.push(render_single_grid_lines(
-            &grid,
-            settings.digit_style,
-            painter,
-            false,
-            20,
-        ));
+        match build_month_grid(cal, year, m, local_today, settings) {
+            Ok(grid) => blocks.push(render_single_grid_lines(
+                &grid,
+                settings.digit_style,
+                painter,
+                false,
+                20,
+            )),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    if blocks.is_empty() {
+        return Err(last_err.unwrap_or_else(|| format!("Year {year} is outside supported range")));
     }
     let cols = multi_month_columns(width);
     join_month_blocks(&blocks, cols, out);
@@ -670,9 +677,18 @@ fn append_month_events(
             (d, u16::from(len.saturating_sub(1)))
         }
         CalendarMode::JalaliPrimary => {
-            let j = JalaliDate::new(year, month, 1).map_err(|e| e.to_string())?;
             let len = JalaliDate::days_in_month(year, month).map_err(|e| e.to_string())?;
-            (j.to_gregorian(), u16::from(len.saturating_sub(1)))
+            let first_j = (1..=len)
+                .find_map(|d| JalaliDate::new(year, month, d).ok())
+                .ok_or_else(|| format!("Jalali {year:04}-{month:02} is out of range"))?;
+            let last_j = (1..=len)
+                .rev()
+                .find_map(|d| JalaliDate::new(year, month, d).ok())
+                .unwrap_or(first_j);
+            let first_g = first_j.to_gregorian();
+            let last_g = last_j.to_gregorian();
+            let span = (last_g.to_jdn() - first_g.to_jdn()).max(0) as u16;
+            (first_g, span)
         }
     };
     let start = DualDate {
@@ -871,5 +887,49 @@ mod tests {
             let outy = render_compact_with(&optsy, &settings, today, &store, width, false).unwrap();
             assert_no_line_wraps(&outy, width);
         }
+    }
+
+    #[test]
+    fn boundary_jalali_1278_10_and_1479_render_cleanly() {
+        let today = sample_today();
+        let settings = AppSettings::defaults(ColorCapability::Monochrome);
+        let store = EventStore::default();
+
+        let opts_1479 = CompactOptions {
+            primary_calendar: Some(CalendarMode::JalaliPrimary),
+            whole_year: true,
+            target_tokens: vec!["1479".into()],
+            width_override: Some(80),
+            ..CompactOptions::default()
+        };
+        let out_1479 =
+            render_compact_with(&opts_1479, &settings, today, &store, 80, false).unwrap();
+        assert!(out_1479.contains("Dey"));
+
+        let mut out_1278 = Vec::new();
+        render_dual_block(
+            CalendarMode::JalaliPrimary,
+            1278,
+            10,
+            today,
+            &ViewSettings::default(),
+            80,
+            &StylePainter::from_settings(&settings, false),
+            &mut out_1278,
+        )
+        .unwrap();
+        append_month_events(
+            CalendarMode::JalaliPrimary,
+            1278,
+            10,
+            &store,
+            DigitStyle::Latin,
+            80,
+            &StylePainter::from_settings(&settings, false),
+            &mut out_1278,
+        )
+        .unwrap();
+        let joined_1278 = out_1278.join("\n");
+        assert!(joined_1278.contains("Dey 1278"));
     }
 }

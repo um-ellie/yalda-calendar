@@ -135,9 +135,19 @@ pub fn render_app(frame: &mut Frame<'_>, ctx: &RenderContext<'_>) {
     let main_rect = chunks[idx];
     idx += 1;
 
-    let year_events = ctx
-        .events
-        .events_in_gregorian_year(ctx.selected_day.gregorian.year());
+    let (min_g_year, max_g_year) = ctx
+        .grid
+        .weeks
+        .iter()
+        .flatten()
+        .filter_map(|c| c.dual.map(|d| d.gregorian.year()))
+        .fold((i32::MAX, i32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)));
+    let year_events = if min_g_year <= max_g_year {
+        ctx.events
+            .events_in_gregorian_year_range(min_g_year, max_g_year)
+    } else {
+        HashMap::new()
+    };
 
     if bp == FullScreenBreakpoint::VeryLarge {
         let cols = Layout::default()

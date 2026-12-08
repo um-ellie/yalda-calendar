@@ -25,8 +25,8 @@ struct EventFile {
 /// or `~/.config/yalda-calendar/events`).
 #[must_use]
 pub fn default_events_dir() -> Option<PathBuf> {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-        if !xdg.is_empty() {
+    if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+        if !xdg.trim().is_empty() {
             return Some(PathBuf::from(xdg).join("yalda-calendar").join("events"));
         }
     }
@@ -113,18 +113,43 @@ pub fn parse_toml_into_report(source_name: &str, content: &str, report: &mut Eve
     for (idx, raw) in parsed.events.into_iter().enumerate() {
         let entry_num = idx + 1;
         match raw.try_into::<CalendarEvent>() {
-            Ok(ev) => match validate_event(&ev) {
-                Ok(()) => report.events.push(ev),
-                Err(msg) => report.warnings.push(format!(
-                    "Skipped event #{entry_num} ('{}') in {source_name}: {msg}",
-                    ev.name_en
-                )),
-            },
+            Ok(mut ev) => {
+                sanitize_event(&mut ev);
+                match validate_event(&ev) {
+                    Ok(()) => report.events.push(ev),
+                    Err(msg) => report.warnings.push(format!(
+                        "Skipped event #{entry_num} ('{}') in {source_name}: {msg}",
+                        ev.name_en
+                    )),
+                }
+            }
             Err(err) => report.warnings.push(format!(
                 "Skipped malformed event #{entry_num} in {source_name}: {err}"
             )),
         }
     }
+}
+
+fn sanitize_terminal_text(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        if ch == '\n' || ch == '\r' || ch == '\t' {
+            out.push(' ');
+        } else if !ch.is_control() {
+            out.push(ch);
+        }
+    }
+    out.trim().to_owned()
+}
+
+fn sanitize_event(ev: &mut CalendarEvent) {
+    ev.name_en = sanitize_terminal_text(&ev.name_en);
+    ev.name_fa = ev
+        .name_fa
+        .as_deref()
+        .map(sanitize_terminal_text)
+        .filter(|s| !s.is_empty());
+    ev.description = sanitize_terminal_text(&ev.description);
 }
 
 fn validate_event(ev: &CalendarEvent) -> Result<(), String> {

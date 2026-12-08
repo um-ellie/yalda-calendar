@@ -532,3 +532,35 @@ fn jump_prompt_overlay_renders_title_input_and_error() {
     assert!(text.contains("1405-12-30"));
     assert!(text.contains("Invalid Jalali date"));
 }
+
+#[test]
+fn year_straddling_dey_1405_marks_events_in_both_gregorian_years() {
+    let settings = ViewSettings::default();
+    let theme = default_theme();
+    let today = sample_today();
+    let events = default_event_store();
+    // Dey 1405 spans Dec 22, 2026 through Jan 20, 2027.
+    // Selected day is in 2026 (Dec 25), while Jan 1, 2027 (New Year's Day) is in 2027.
+    let g_dec25 = GregorianDate::new(2026, 12, 25).unwrap();
+    let selected = DualDate {
+        gregorian: g_dec25,
+        jalali: g_dec25.to_jalali(),
+        weekday: g_dec25.weekday(),
+    };
+    let grid = MonthGrid::build_jalali(1405, 10, today, &settings).unwrap();
+    let buf = render_to_buffer(
+        80,
+        24,
+        &grid,
+        selected,
+        today,
+        &settings,
+        &events,
+        &[],
+        false,
+        &theme,
+    );
+    let text = buffer_text(&buf);
+    // 11 Dey 1405 == 2027-01-01 (New Year's Day) must still show its '•' marker.
+    assert!(text.contains("11  1•"));
+}
