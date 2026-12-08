@@ -33,11 +33,6 @@ Install both `yalda-calendar` and `ycal` into your user binary directory (`~/.lo
 curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh
 ```
 
-To pass options through the pipe, use `sh -s -- <options>`, for example:
-
-```sh
-curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- --yes
-```
 
 ### Prefer to Read It First?
 
