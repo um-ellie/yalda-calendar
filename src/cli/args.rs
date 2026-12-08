@@ -34,6 +34,27 @@ pub enum OutputFormat {
     Json,
 }
 
+/// Topic for CLI help output (`-h`, `--help`, or `<subcommand> --help`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HelpTopic {
+    /// Concise ~20-line summary (`-h`).
+    Short,
+    /// Full grouped option reference (`--help` / `help`).
+    Long,
+    /// Focused help for a specific subcommand (`<subcommand> --help`).
+    Subcommand(SubcommandHelp),
+}
+
+/// Subcommands with dedicated `--help` output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SubcommandHelp {
+    Events,
+    Month,
+    Convert,
+    Today,
+    Full,
+}
+
 /// Parsed top-level command for `yalda-calendar` and `ycal`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
@@ -66,35 +87,145 @@ pub enum CliCommand {
         format: OutputFormat,
     },
     /// Print CLI usage help and exit `0`.
-    Help,
+    Help(HelpTopic),
     /// Print version string and exit `0`.
     Version,
 }
 
-/// Returns concise English CLI usage help (<= 24 lines for single-screen `ycal --help`).
+/// Returns concise English short CLI help (`-h`, <= 22 lines).
+#[must_use]
+pub fn short_help_text() -> &'static str {
+    concat!(
+        "Yalda Calendar - Dual Gregorian & Jalali terminal calendar\n\n",
+        "Usage: ycal [OPTIONS] [TARGET]\n",
+        "       ycal <COMMAND> [ARGS]\n\n",
+        "Commands:\n",
+        "  today, t   events, e   month, m   full, f   convert\n\n",
+        "Options:\n",
+        "  -j, --jalali     Jalali primary      -g, --gregorian  Gregorian primary\n",
+        "  -3               3-month view        -y, --year       Whole-year view\n",
+        "  -e, --events     Show events         -f, --full       Full-screen TUI\n",
+        "      --json       JSON output         -h, --help       Print help\n",
+        "  -V, --version    Print version\n\n",
+        "Examples:\n",
+        "  ycal -3e           3-month view with events\n",
+        "  ycal azar 1405     Jump to Azar 1405\n\n",
+        "See 'man ycal' for more."
+    )
+}
+
+/// Returns full grouped English CLI help (`--help`).
+#[must_use]
+pub fn long_help_text() -> &'static str {
+    concat!(
+        "Yalda Calendar - Dual Gregorian & Jalali terminal calendar\n\n",
+        "Usage: ycal [OPTIONS] [TARGET]\n",
+        "       ycal <COMMAND> [ARGS]\n\n",
+        "Commands:\n",
+        "  today, t    Print today's date in both calendars\n",
+        "  events, e   List upcoming cultural and civic events\n",
+        "  month, m    Print a static dual-calendar month grid\n",
+        "  full, f     Launch full-screen interactive TUI\n",
+        "  convert     Convert a date between Gregorian and Jalali\n",
+        "  help        Print this help (or 'help <COMMAND>')\n\n",
+        "Mode:\n",
+        "  -c, --compact      Non-interactive scrollback calendar (default for ycal)\n",
+        "  -f, --full         Full-screen interactive TUI (default for yalda-calendar)\n",
+        "  -i, --inline       Compact inline interactive mode\n\n",
+        "Layout:\n",
+        "  -d, --dual         Dual layout: side-by-side Gregorian and Jalali grids\n",
+        "  -m, --merged       Merged layout: single grid with secondary dates in each cell\n",
+        "  -s, --single       Single layout: primary calendar grid only\n\n",
+        "Calendar:\n",
+        "  -g, --gregorian    Use Gregorian as the primary calendar\n",
+        "  -j, --jalali       Use Jalali (Persian) as the primary calendar\n\n",
+        "Range:\n",
+        "  -3                 Show three months (previous, current, and next)\n",
+        "  -y, --year         Show the full 12-month year view\n\n",
+        "Other:\n",
+        "  -e, --events       Show events below the calendar\n",
+        "  -t, --today        Print a one-line today summary above the calendar\n",
+        "  -w, --width <N>    Force output width in columns\n",
+        "      --json         Output JSON (supported by today, events, month, convert)\n",
+        "  -h, --help         Print short ('-h') or full ('--help') help\n",
+        "  -V, --version      Print version information\n\n",
+        "Examples:\n",
+        "  ycal -3e           3-month view with events\n",
+        "  ycal azar 1405     Jump to Azar 1405\n",
+        "  ycal events --days 14 --json\n\n",
+        "See 'man ycal' for more."
+    )
+}
+
+/// Returns focused English help for a specific subcommand (`<COMMAND> --help`).
+#[must_use]
+pub fn subcommand_help_text(sub: SubcommandHelp) -> &'static str {
+    match sub {
+        SubcommandHelp::Events => concat!(
+            "List upcoming cultural and civic events\n\n",
+            "Usage: ycal events [OPTIONS]\n\n",
+            "Aliases: e\n\n",
+            "Options:\n",
+            "      --from <DATE>  Start date (default: today; e.g. 2026-12-07)\n",
+            "      --days <N>     Number of days to include, 0..=3650 (default: 30)\n",
+            "      --json         Output machine-readable JSON\n",
+            "  -h, --help         Print help"
+        ),
+        SubcommandHelp::Month => concat!(
+            "Print a static dual-calendar month grid\n\n",
+            "Usage: ycal month [OPTIONS] [TARGET]\n\n",
+            "Aliases: m\n\n",
+            "Arguments:\n",
+            "  [TARGET]  Month or date target (e.g. 2026-12, 1405-09, azar 1405)\n\n",
+            "Options:\n",
+            "  -g, --gregorian  Use Gregorian as the primary calendar\n",
+            "  -j, --jalali     Use Jalali (Persian) as the primary calendar\n",
+            "      --json       Output machine-readable JSON\n",
+            "  -h, --help       Print help"
+        ),
+        SubcommandHelp::Convert => concat!(
+            "Convert a date between Gregorian and Jalali calendars\n\n",
+            "Usage: ycal convert (-g | -j) <DATE> [--json]\n\n",
+            "Arguments:\n",
+            "  <DATE>  Date to convert (e.g. 1405-09-16, or g:/j: prefix)\n\n",
+            "Options:\n",
+            "  -g, --gregorian  Interpret <DATE> as Gregorian\n",
+            "  -j, --jalali     Interpret <DATE> as Jalali\n",
+            "      --json       Output machine-readable JSON\n",
+            "  -h, --help       Print help"
+        ),
+        SubcommandHelp::Today => concat!(
+            "Print today's date in both Gregorian and Jalali calendars\n\n",
+            "Usage: ycal today [OPTIONS]\n\n",
+            "Aliases: t\n\n",
+            "Options:\n",
+            "      --json  Output machine-readable JSON\n",
+            "  -h, --help  Print help"
+        ),
+        SubcommandHelp::Full => concat!(
+            "Launch the full-screen interactive calendar TUI\n\n",
+            "Usage: ycal full\n\n",
+            "Aliases: f\n\n",
+            "Options:\n",
+            "  -h, --help  Print help"
+        ),
+    }
+}
+
+/// Returns the rendered help text for a [`HelpTopic`].
+#[must_use]
+pub fn help_for_topic(topic: HelpTopic) -> &'static str {
+    match topic {
+        HelpTopic::Short => short_help_text(),
+        HelpTopic::Long => long_help_text(),
+        HelpTopic::Subcommand(sub) => subcommand_help_text(sub),
+    }
+}
+
+/// Returns full English CLI usage help (alias for [`long_help_text`]).
 #[must_use]
 pub fn help_text() -> &'static str {
-    concat!(
-        "Yalda Calendar (ycal / yalda-calendar) - Dual Gregorian & Jalali calendar\n\n",
-        "QUICK START:\n",
-        "  ycal                 Compact calendar for this month (yalda-calendar: full-screen)\n",
-        "  ycal -3e             3-month view with events        ycal -j     Jalali-primary\n",
-        "  ycal azar 1405       Jump to Azar 1405               ycal next   Next month\n",
-        "  ycal t | e | m | f   Short aliases for today / events / month / full\n\n",
-        "MODES & FLAGS (last conflicting flag wins for mode, layout, and calendar):\n",
-        "  -c, --compact        Non-interactive scrollback calendar\n",
-        "  -f, --full           Full-screen interactive TUI\n",
-        "  -i, --inline         Compact inline interactive mode (~10-12 lines)\n",
-        "  -d / -m / -s         Force dual, merged, or single layout\n",
-        "  -g / -j              Gregorian or Jalali primary calendar\n",
-        "  -3 / -y / -e / -t    3-month / whole-year / events / today summary\n",
-        "  -w <N>               Force output width in columns\n\n",
-        "COMMANDS:\n",
-        "  today (t) [--json]   events (e) [--from D] [--days N] [--json]\n",
-        "  month (m) [-g|-j] [<TARGET>] [--json]    full (f)\n",
-        "  -h, --help           Show this help        -V, --version   Show version\n",
-        "  convert (-g|-j) <YYYY-MM-DD> [--json]    Convert a date between calendars"
-    )
+    long_help_text()
 }
 
 /// Returns the application version line.
@@ -115,22 +246,41 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, String> {
     }
 
     match args[0].as_str() {
-        "--help" | "-h" | "help" => Ok(CliCommand::Help),
+        "--help" => Ok(CliCommand::Help(HelpTopic::Long)),
+        "-h" => Ok(CliCommand::Help(HelpTopic::Short)),
+        "help" => match args.get(1).map(String::as_str) {
+            Some("events" | "e") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Events,
+            ))),
+            Some("month" | "m") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Month,
+            ))),
+            Some("convert") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Convert,
+            ))),
+            Some("today" | "t") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Today,
+            ))),
+            Some("full" | "f") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Full,
+            ))),
+            _ => Ok(CliCommand::Help(HelpTopic::Long)),
+        },
         "--version" | "-V" => Ok(CliCommand::Version),
         "today" | "t" => parse_today(&args[1..]),
         "convert" => parse_convert(&args[1..]),
         "events" | "e" => parse_events(&args[1..]),
         "month" | "m" => parse_month(&args[1..]),
-        "full" | "f" => {
-            if args.len() > 1 {
-                Err(format!(
-                    "Unexpected argument '{}' after '{}'. Try --help.",
-                    args[1], args[0]
-                ))
-            } else {
-                Ok(CliCommand::FullScreen)
-            }
-        }
+        "full" | "f" => match args.get(1).map(String::as_str) {
+            Some("--help" | "-h") => Ok(CliCommand::Help(HelpTopic::Subcommand(
+                SubcommandHelp::Full,
+            ))),
+            Some(other) => Err(format!(
+                "Unexpected argument '{other}' after '{}'. Try --help.",
+                args[0]
+            )),
+            None => Ok(CliCommand::FullScreen),
+        },
         _ => parse_compact_or_mode_flags(args),
     }
 }
@@ -143,7 +293,8 @@ fn parse_compact_or_mode_flags(args: &[String]) -> Result<CliCommand, String> {
     while i < args.len() {
         let arg = args[i].as_str();
         match arg {
-            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--help" => return Ok(CliCommand::Help(HelpTopic::Long)),
+            "-h" => return Ok(CliCommand::Help(HelpTopic::Short)),
             "--version" | "-V" => return Ok(CliCommand::Version),
             "--compact" => mode = Some(DisplayMode::Compact),
             "--full" => mode = Some(DisplayMode::FullScreen),
@@ -186,7 +337,7 @@ fn parse_compact_or_mode_flags(args: &[String]) -> Result<CliCommand, String> {
                         'y' => opts.whole_year = true,
                         'e' => opts.show_events = Some(true),
                         't' => opts.show_today_line = true,
-                        'h' => return Ok(CliCommand::Help),
+                        'h' => return Ok(CliCommand::Help(HelpTopic::Short)),
                         'V' => return Ok(CliCommand::Version),
                         'w' => {
                             let rest: String = chars.collect();
@@ -238,7 +389,11 @@ fn parse_today(args: &[String]) -> Result<CliCommand, String> {
     let mut format = OutputFormat::Text;
     for arg in args {
         match arg.as_str() {
-            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--help" | "-h" => {
+                return Ok(CliCommand::Help(HelpTopic::Subcommand(
+                    SubcommandHelp::Today,
+                )))
+            }
             "--json" => format = OutputFormat::Json,
             other => return Err(format!("Unknown option '{other}' for 'today'. Try --help.")),
         }
@@ -253,7 +408,11 @@ fn parse_convert(args: &[String]) -> Result<CliCommand, String> {
 
     for arg in args {
         match arg.as_str() {
-            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--help" | "-h" => {
+                return Ok(CliCommand::Help(HelpTopic::Subcommand(
+                    SubcommandHelp::Convert,
+                )))
+            }
             "--json" => format = OutputFormat::Json,
             "--gregorian" | "-g" => {
                 if calendar == Some(CalendarMode::JalaliPrimary) {
@@ -326,7 +485,11 @@ fn parse_events(args: &[String]) -> Result<CliCommand, String> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--help" | "-h" => {
+                return Ok(CliCommand::Help(HelpTopic::Subcommand(
+                    SubcommandHelp::Events,
+                )))
+            }
             "--json" => format = OutputFormat::Json,
             "--from" => {
                 i += 1;
@@ -367,7 +530,11 @@ fn parse_month(args: &[String]) -> Result<CliCommand, String> {
 
     for arg in args {
         match arg.as_str() {
-            "--help" | "-h" => return Ok(CliCommand::Help),
+            "--help" | "-h" => {
+                return Ok(CliCommand::Help(HelpTopic::Subcommand(
+                    SubcommandHelp::Month,
+                )))
+            }
             "--json" => format = OutputFormat::Json,
             "--gregorian" | "-g" => {
                 if calendar == Some(CalendarMode::JalaliPrimary) {
@@ -411,7 +578,42 @@ mod tests {
     #[test]
     fn empty_args_launch_interactive_and_help_version_work() {
         assert_eq!(parse_args(&s(&[])).unwrap(), CliCommand::Interactive);
-        assert_eq!(parse_args(&s(&["--help"])).unwrap(), CliCommand::Help);
+        assert_eq!(
+            parse_args(&s(&["-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::Short)
+        );
+        assert_eq!(
+            parse_args(&s(&["--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Long)
+        );
+        assert_eq!(
+            parse_args(&s(&["help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Long)
+        );
+        assert_eq!(
+            parse_args(&s(&["events", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Events))
+        );
+        assert_eq!(
+            parse_args(&s(&["e", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Events))
+        );
+        assert_eq!(
+            parse_args(&s(&["month", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Month))
+        );
+        assert_eq!(
+            parse_args(&s(&["convert", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Convert))
+        );
+        assert_eq!(
+            parse_args(&s(&["today", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Today))
+        );
+        assert_eq!(
+            parse_args(&s(&["full", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Subcommand(SubcommandHelp::Full))
+        );
         assert_eq!(parse_args(&s(&["-V"])).unwrap(), CliCommand::Version);
     }
 
@@ -504,16 +706,27 @@ mod tests {
         // Negative numeric shorthand like -2 is rejected
         assert!(parse_args(&s(&["-2"])).is_err());
 
-        // Help fits on one standard 80x24 screen and lists convert last
-        let help = help_text();
+        // Short help fits in <= 22 lines and includes required sections
+        let short = short_help_text();
         assert!(
-            help.lines().count() <= 24,
-            "help has {} lines",
-            help.lines().count()
+            short.lines().count() <= 22,
+            "short help has {} lines",
+            short.lines().count()
         );
-        assert!(help.contains("QUICK START"));
-        let convert_pos = help.find("convert").unwrap();
-        let month_pos = help.find("month").unwrap();
+        assert!(short.contains("Usage:"));
+        assert!(short.contains("today, t"));
+        assert!(short.contains("See 'man ycal' for more."));
+
+        // Long help groups all options under Mode / Layout / Calendar / Range / Other
+        let long = long_help_text();
+        for group in ["Mode:", "Layout:", "Calendar:", "Range:", "Other:"] {
+            assert!(long.contains(group), "missing group {group}");
+        }
+        assert!(long.contains("Dual layout:"));
+        assert!(long.contains("Merged layout:"));
+        assert!(long.contains("Single layout:"));
+        let convert_pos = long.find("convert").unwrap();
+        let month_pos = long.find("month").unwrap();
         assert!(convert_pos > month_pos);
     }
 }

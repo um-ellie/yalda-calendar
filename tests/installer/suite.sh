@@ -27,6 +27,9 @@ EOF
 echo "ycal ${ver#v}"
 EOF
     chmod +x "${stage}/yalda-calendar" "${stage}/ycal"
+    mkdir -p "${stage}/man"
+    cp "${ROOT_DIR}/man/ycal.1" "${stage}/man/ycal.1"
+    cp "${ROOT_DIR}/man/yalda-calendar.1" "${stage}/man/yalda-calendar.1"
     arch_name="yalda-calendar-${ver}-x86_64-unknown-linux-gnu.tar.gz"
     tar -czf "${FIXTURES}/releases/download/${ver}/${arch_name}" -C "${stage}" .
     (cd "${FIXTURES}/releases/download/${ver}" && sha256sum "${arch_name}" > SHA256SUMS)
@@ -494,4 +497,25 @@ printf '%s' "${out_manual}" | grep -Fq '^# >>> yalda-calendar initialize >>>' ||
 printf '%s\n' "${out_manual}" | grep -Fqx 'case ":$PATH:" in' || fail "23. Manual block case line has extra leading spaces"
 pass "23. --help, --dry-run checks, export line, and unindented manual block verified"
 
-echo "All 23 installer scenarios passed!"
+# 24. Man pages installed to ~/.local/share/man/man1, man resolves both, and --uninstall removes them
+sb=$(new_sandbox "manpages")
+printf '# man\n' > "${sb}/home/.bashrc"
+out_man_dry=$(run_inst "${sb}" --dry-run --shell bash)
+printf '%s' "${out_man_dry}" | grep -Fq "${sb}/home/.local/share/man/man1/ycal.1" || fail "24. --dry-run missing ycal.1"
+printf '%s' "${out_man_dry}" | grep -Fq "${sb}/home/.local/share/man/man1/yalda-calendar.1" || fail "24. --dry-run missing yalda-calendar.1"
+
+run_inst "${sb}" --no-modify-path --shell bash >/dev/null
+[ -f "${sb}/home/.local/share/man/man1/ycal.1" ] || fail "24. ycal.1 not installed"
+[ -f "${sb}/home/.local/share/man/man1/yalda-calendar.1" ] || fail "24. yalda-calendar.1 not installed"
+if command -v man >/dev/null 2>&1; then
+    man_ycal=$(MANPATH="${sb}/home/.local/share/man" man ycal | col -b 2>/dev/null || MANPATH="${sb}/home/.local/share/man" man ycal)
+    man_yc=$(MANPATH="${sb}/home/.local/share/man" man yalda-calendar | col -b 2>/dev/null || MANPATH="${sb}/home/.local/share/man" man yalda-calendar)
+    [ "${man_ycal}" = "${man_yc}" ] || fail "24. man ycal and man yalda-calendar differ"
+    printf '%s' "${man_ycal}" | grep -Fq "YCAL(1)" || fail "24. man ycal missing expected content"
+fi
+run_inst "${sb}" --uninstall --yes >/dev/null
+[ ! -e "${sb}/home/.local/share/man/man1/ycal.1" ] || fail "24. ycal.1 left after uninstall"
+[ ! -e "${sb}/home/.local/share/man/man1/yalda-calendar.1" ] || fail "24. yalda-calendar.1 left after uninstall"
+pass "24. Man pages installed, resolved via man, and removed on --uninstall"
+
+echo "All 24 installer scenarios passed!"

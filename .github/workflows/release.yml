@@ -121,6 +121,10 @@ jobs:
           cp "target/${TARGET}/release/ycal" "${STAGE_DIR}/ycal"
           chmod +x "${STAGE_DIR}/yalda-calendar" "${STAGE_DIR}/ycal"
 
+          mkdir -p "${STAGE_DIR}/man"
+          cp "man/ycal.1" "${STAGE_DIR}/man/ycal.1"
+          cp "man/yalda-calendar.1" "${STAGE_DIR}/man/yalda-calendar.1"
+
           shopt -s nullglob
           for doc in LICENSE* NOTICE*; do
             cp "${doc}" "${STAGE_DIR}/"
@@ -140,6 +144,8 @@ jobs:
           echo "${ARCHIVE_LIST}"
           echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?yalda-calendar'
           echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?ycal'
+          echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?man/ycal\.1'
+          echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?man/yalda-calendar\.1'
           echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?README\.txt'
 
       - name: Upload release archive artifact

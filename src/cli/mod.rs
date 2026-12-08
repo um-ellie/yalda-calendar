@@ -17,7 +17,8 @@ use crate::events::EventStore;
 use crate::theme::{paint_ansi, ColorCapability, ResolvedTheme, ThemeSettings};
 
 pub use args::{
-    help_text, parse_args, version_text, CliCommand, CompactOptions, DisplayMode, OutputFormat,
+    help_for_topic, help_text, long_help_text, parse_args, short_help_text, subcommand_help_text,
+    version_text, CliCommand, CompactOptions, DisplayMode, HelpTopic, OutputFormat, SubcommandHelp,
 };
 
 struct CliColorizer {
@@ -87,7 +88,7 @@ pub fn execute_command_with_tty(cmd: CliCommand, is_tty: bool) -> Result<String,
             let width = compact::resolve_output_width(opts.width_override, is_tty);
             compact::render_compact_with(&opts, &settings, local_today, &events, width, is_tty)
         }
-        CliCommand::Help => Ok(help_text().to_owned()),
+        CliCommand::Help(topic) => Ok(help_for_topic(topic).to_owned()),
         CliCommand::Version => Ok(version_text()),
         CliCommand::Today { format } => {
             let d = today().map_err(|e| e.to_string())?;

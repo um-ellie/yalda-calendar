@@ -241,10 +241,12 @@ yc_check_env() {
 
     YC_BIN_DIR="${XDG_BIN_HOME:-${HOME}/.local/bin}"
     YC_DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
+    YC_MAN_DIR="${YC_DATA_HOME}/man/man1"
     YC_CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
     YC_MANIFEST_DIR="${YC_DATA_HOME}/yalda-calendar"
     YC_MANIFEST_FILE="${YC_MANIFEST_DIR}/install-manifest.tsv"
     YC_REPO_URL="${YC_BASE_URL:-https://github.com/um-ellie/yalda-calendar}"
+    YC_INSTALL_MAN=0
 }
 
 yc_detect_platform() {
@@ -663,6 +665,8 @@ yc_print_plan() {
         else
             yc_note "  - (skipping ycal: existing command at ${YC_YCAL_CONFLICT_PATH})"
         fi
+        yc_note "  - ${YC_MAN_DIR}/ycal.1"
+        yc_note "  - ${YC_MAN_DIR}/yalda-calendar.1"
         yc_note "  - ${YC_MANIFEST_FILE}"
     fi
 
@@ -942,9 +946,10 @@ yc_run_path_step() {
     fi
 }
 
-yc_atomic_install_binary() {
+yc_atomic_install_file() {
     YC_SRC="$1"
     YC_DST="$2"
+    YC_MODE="$3"
     YC_TMP_DST="${YC_DST}.tmp.$$"
 
     if [ -f "${YC_DST}" ]; then
@@ -956,8 +961,12 @@ yc_atomic_install_binary() {
     fi
 
     cp "${YC_SRC}" "${YC_TMP_DST}" || yc_fail "Could not stage ${YC_DST}."
-    chmod 0755 "${YC_TMP_DST}" || { rm -f "${YC_TMP_DST}"; yc_fail "Could not set executable permissions on ${YC_DST}."; }
+    chmod "${YC_MODE}" "${YC_TMP_DST}" || { rm -f "${YC_TMP_DST}"; yc_fail "Could not set permissions on ${YC_DST}."; }
     mv "${YC_TMP_DST}" "${YC_DST}" || { rm -f "${YC_TMP_DST}"; yc_fail "Could not move ${YC_DST} into place."; }
+}
+
+yc_atomic_install_binary() {
+    yc_atomic_install_file "$1" "$2" 0755
 }
 
 yc_write_manifest() {
@@ -975,6 +984,10 @@ yc_write_manifest() {
             printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/yalda-calendar"
             if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
                 printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/ycal"
+            fi
+            if [ "${YC_INSTALL_MAN}" -eq 1 ]; then
+                printf 'CREATED_FILE\t%s\n' "${YC_MAN_DIR}/ycal.1"
+                printf 'CREATED_FILE\t%s\n' "${YC_MAN_DIR}/yalda-calendar.1"
             fi
         fi
         if [ "${YC_DID_EDIT_SHELL}" -eq 1 ] && [ "${YC_EDITED_SHELL_CREATED}" -eq 1 ]; then
@@ -1027,6 +1040,11 @@ yc_print_summary() {
         else
             yc_warn "Skipped installing 'ycal' because ${YC_YCAL_CONFLICT_PATH} already exists."
             yc_note "To use a shortcut in your shell, add: alias ycal='yalda-calendar'"
+        fi
+        if [ "${YC_INSTALL_MAN}" -eq 1 ]; then
+            yc_note "Installed manual pages:"
+            yc_note "  - ${YC_MAN_DIR}/ycal.1"
+            yc_note "  - ${YC_MAN_DIR}/yalda-calendar.1"
         fi
     fi
     yc_note "Install record: ${YC_MANIFEST_FILE}"
@@ -1156,6 +1174,7 @@ yc_cmd_uninstall() {
 
         rm -f "${YC_MANIFEST_FILE}" || yc_fail "Could not remove manifest ${YC_MANIFEST_FILE}."
         rmdir "${YC_MANIFEST_DIR}" 2>/dev/null || true
+        rmdir "${YC_MAN_DIR}" 2>/dev/null || true
         yc_ok "Removed install manifest."
     else
         yc_warn "Install manifest not found at ${YC_MANIFEST_FILE}."
@@ -1294,6 +1313,24 @@ yc_cmd_install() {
         yc_atomic_install_binary "${YC_EXTRACT_DIR}/ycal" "${YC_BIN_DIR}/ycal"
     else
         YC_INSTALL_YCAL=0
+    fi
+
+    YC_MAN_SRC_DIR=""
+    if [ -f "${YC_EXTRACT_DIR}/man/ycal.1" ] && [ -f "${YC_EXTRACT_DIR}/man/yalda-calendar.1" ]; then
+        YC_MAN_SRC_DIR="${YC_EXTRACT_DIR}/man"
+    elif [ -f "./man/ycal.1" ] && [ -f "./man/yalda-calendar.1" ]; then
+        YC_MAN_SRC_DIR="./man"
+    fi
+
+    if [ -n "${YC_MAN_SRC_DIR}" ]; then
+        if [ ! -d "${YC_MAN_DIR}" ]; then
+            mkdir -p "${YC_MAN_DIR}" || yc_fail "Could not create man directory ${YC_MAN_DIR}."
+            yc_record_rollback "RM_DIR" "${YC_MAN_DIR}" ""
+        fi
+        yc_info "Installing manual pages into ${YC_MAN_DIR}..."
+        yc_atomic_install_file "${YC_MAN_SRC_DIR}/ycal.1" "${YC_MAN_DIR}/ycal.1" 0644
+        yc_atomic_install_file "${YC_MAN_SRC_DIR}/yalda-calendar.1" "${YC_MAN_DIR}/yalda-calendar.1" 0644
+        YC_INSTALL_MAN=1
     fi
 
     yc_run_path_step

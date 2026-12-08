@@ -6,14 +6,56 @@ fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_yalda-calendar"))
 }
 
+fn ycal_bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_ycal"))
+}
+
 #[test]
 fn help_and_version_succeed_without_tty() {
+    for mut cmd in [bin(), ycal_bin()] {
+        let short = cmd.arg("-h").output().unwrap();
+        assert!(short.status.success());
+        let short_out = String::from_utf8_lossy(&short.stdout);
+        let line_count = short_out.lines().count();
+        assert!(
+            line_count <= 22,
+            "short help has {line_count} lines:\n{short_out}"
+        );
+        assert!(short_out.contains("Usage:"));
+        assert!(short_out.contains("today, t"));
+        assert!(short_out.contains("See 'man ycal' for more."));
+    }
+
     let help = bin().arg("--help").output().unwrap();
     assert!(help.status.success());
     let help_out = String::from_utf8_lossy(&help.stdout);
     assert!(help_out.contains("Yalda Calendar"));
-    assert!(help_out.contains("today"));
-    assert!(help_out.contains("convert"));
+    for group in ["Mode:", "Layout:", "Calendar:", "Range:", "Other:"] {
+        assert!(help_out.contains(group), "missing group {group}");
+    }
+    assert!(help_out.contains("Dual layout:"));
+    assert!(help_out.contains("Merged layout:"));
+    assert!(help_out.contains("Single layout:"));
+
+    for (sub, expected) in [
+        ("events", "--from"),
+        ("e", "--days"),
+        ("month", "[TARGET]"),
+        ("m", "--jalali"),
+        ("convert", "<DATE>"),
+        ("today", "--json"),
+        ("t", "--json"),
+        ("full", "Aliases: f"),
+        ("f", "Aliases: f"),
+    ] {
+        let out = ycal_bin().args([sub, "--help"]).output().unwrap();
+        assert!(out.status.success(), "{sub} --help failed");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            text.contains(expected),
+            "{sub} --help missing '{expected}':\n{text}"
+        );
+    }
 
     let ver = bin().arg("--version").output().unwrap();
     assert!(ver.status.success());

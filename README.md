@@ -1,5 +1,7 @@
 # Yalda Calendar
 
+[English](#features) | [فارسی](#راهنمای-فارسی-yalda-calendar)
+
 A fast, offline, terminal-only dual **Gregorian** and **Jalali (Solar Hijri)** calendar written in Rust.
 
 ## Features
@@ -54,7 +56,7 @@ sh install.sh
 **What the installer does:**
 - Checks your OS and CPU architecture and verifies the release archive's SHA-256 checksum before installing anything.
 - Shows you a clear, complete plan before making any change to your system.
-- Places `yalda-calendar` and `ycal` atomically into `${XDG_BIN_HOME:-$HOME/.local/bin}`.
+- Places `yalda-calendar` and `ycal` atomically into `${XDG_BIN_HOME:-$HOME/.local/bin}`, and installs manual pages (`ycal.1` and `yalda-calendar.1`) into `${XDG_DATA_HOME:-$HOME/.local/share}/man/man1` (for system-wide/package installs, use `/usr/local/share/man/man1`).
 - Checks whether your current `PATH` or a fresh session of your detected shell already finds `yalda-calendar` before proposing any shell file edit.
 - Verifies terminal availability by opening `/dev/tty` for reading and writing, and asks for your permission before adding `${XDG_BIN_HOME:-$HOME/.local/bin}` to the **end** of your `PATH` (after creating a timestamped backup). If no terminal is available and `--yes` was not given, it installs the binaries without editing shell files and prints exact manual steps.
 - After editing a shell startup file, checks marker uniqueness and shell syntax (`bash -n`, `zsh -n`, `fish --no-execute`, `sh -n`), automatically restoring the backup if syntax fails, and re-runs the fresh-session check so it reports `verified`, `edited but not verified`, or `failed and rolled back`.
@@ -81,7 +83,7 @@ sh install.sh
 | `--yes` | Accept the shell startup file `PATH` edit without prompting (does not skip `--purge` confirmation) |
 | `--no-modify-path` | Install the binaries without editing any shell startup file |
 | `--setup-path` | Run only the `PATH` setup step for an existing installation read from the manifest (works with `--yes`, `--dry-run`, `--shell`) |
-| `--version <tag>` | Install a specific release tag (e.g., `v1.0.0`); also allows an explicit downgrade |
+| `--version <tag>` | Install a specific release tag (e.g., `v1.1.0`); also allows an explicit downgrade |
 | `--shell <name>` | Override login shell detection (`bash`, `zsh`, `fish`, or `sh`) |
 | `--status` | Show the installed version, binary paths, and edited shell files with backup paths |
 | `--uninstall` | Remove installed binaries, marked `PATH` blocks, and the install manifest |
@@ -103,7 +105,7 @@ If you prefer to download and verify everything yourself:
 
 ```sh
 # 1. Download the archive for your architecture, SHA256SUMS, and (optionally) gh attestation
-TAG="v1.0.0"
+TAG="v1.1.0"
 TARGET="x86_64-unknown-linux-musl"   # or aarch64-unknown-linux-musl
 ARCHIVE="yalda-calendar-${TAG}-${TARGET}.tar.gz"
 BASE="https://github.com/um-ellie/yalda-calendar/releases/download/${TAG}"
@@ -173,31 +175,54 @@ ycal next 2          # Two months ahead (also: prev, prev 2, +1)
 
 ### Full Usage Reference
 
-Matches `ycal --help` and `yalda-calendar --help`:
+Run `ycal -h` for a 20-line summary, `ycal <command> --help` for subcommand options, `man ycal` (or `man yalda-calendar`) for the full manual, or `ycal --help` for the grouped reference below:
 
 ```text
-Yalda Calendar (ycal / yalda-calendar) - Dual Gregorian & Jalali calendar
+Yalda Calendar - Dual Gregorian & Jalali terminal calendar
 
-QUICK START:
-  ycal                 Compact calendar for this month (yalda-calendar: full-screen)
-  ycal -3e             3-month view with events        ycal -j     Jalali-primary
-  ycal azar 1405       Jump to Azar 1405               ycal next   Next month
-  ycal t | e | m | f   Short aliases for today / events / month / full
+Usage: ycal [OPTIONS] [TARGET]
+       ycal <COMMAND> [ARGS]
 
-MODES & FLAGS (last conflicting flag wins for mode, layout, and calendar):
-  -c, --compact        Non-interactive scrollback calendar
-  -f, --full           Full-screen interactive TUI
-  -i, --inline         Compact inline interactive mode (~10-12 lines)
-  -d / -m / -s         Force dual, merged, or single layout
-  -g / -j              Gregorian or Jalali primary calendar
-  -3 / -y / -e / -t    3-month / whole-year / events / today summary
-  -w <N>               Force output width in columns
+Commands:
+  today, t    Print today's date in both calendars
+  events, e   List upcoming cultural and civic events
+  month, m    Print a static dual-calendar month grid
+  full, f     Launch full-screen interactive TUI
+  convert     Convert a date between Gregorian and Jalali
+  help        Print this help (or 'help <COMMAND>')
 
-COMMANDS:
-  today (t) [--json]   events (e) [--from D] [--days N] [--json]
-  month (m) [-g|-j] [<TARGET>] [--json]    full (f)
-  -h, --help           Show this help        -V, --version   Show version
-  convert (-g|-j) <YYYY-MM-DD> [--json]    Convert a date between calendars
+Mode:
+  -c, --compact      Non-interactive scrollback calendar (default for ycal)
+  -f, --full         Full-screen interactive TUI (default for yalda-calendar)
+  -i, --inline       Compact inline interactive mode
+
+Layout:
+  -d, --dual         Dual layout: side-by-side Gregorian and Jalali grids
+  -m, --merged       Merged layout: single grid with secondary dates in each cell
+  -s, --single       Single layout: primary calendar grid only
+
+Calendar:
+  -g, --gregorian    Use Gregorian as the primary calendar
+  -j, --jalali       Use Jalali (Persian) as the primary calendar
+
+Range:
+  -3                 Show three months (previous, current, and next)
+  -y, --year         Show the full 12-month year view
+
+Other:
+  -e, --events       Show events below the calendar
+  -t, --today        Print a one-line today summary above the calendar
+  -w, --width <N>    Force output width in columns
+      --json         Output JSON (supported by today, events, month, convert)
+  -h, --help         Print short ('-h') or full ('--help') help
+  -V, --version      Print version information
+
+Examples:
+  ycal -3e           3-month view with events
+  ycal azar 1405     Jump to Azar 1405
+  ycal events --days 14 --json
+
+See 'man ycal' for more.
 ```
 
 **Precedence & non-TTY behavior**: Command-line flags always override `settings.toml`, and `settings.toml` always overrides built-in defaults. When `stdout` is not a terminal (for example, when piped), `-f`, `-i`, and `default_mode = "full"` fall back to non-interactive compact output with zero ANSI color codes.
@@ -301,6 +326,9 @@ yalda-calendar/
 ├── data/events/
 │   ├── gregorian.toml                # Default secular/civic Gregorian events
 │   └── jalali.toml                   # Default cultural Iranian/Jalali festivals
+├── man/
+│   ├── ycal.1                        # Hand-written Unix manual page
+│   └── yalda-calendar.1              # Manual page redirect to ycal(1)
 ├── src/
 │   ├── bin/ycal.rs                   # Short-alias binary entry point
 │   ├── calendar/                     # Pure date conversion, formatting, shorthand parser, grids
@@ -317,8 +345,82 @@ yalda-calendar/
 
 ### Making a Release
 
-Releases are built and published automatically by [.github/workflows/release.yml](file:///home/ellie/Documents/Projects/yalda-calendar/.github/workflows/release.yml) when a semantic version tag matching `Cargo.toml` (for example `v1.0.0`) is pushed:
+Releases are built and published automatically by [.github/workflows/release.yml](file:///home/ellie/Documents/Projects/yalda-calendar/.github/workflows/release.yml) when a semantic version tag matching `Cargo.toml` (for example `v1.1.0`) is pushed:
 
 1. Update `version` in `Cargo.toml` and commit.
-2. Create and push the matching tag (`git tag v1.0.0 && git push origin v1.0.0`).
+2. Create and push the matching tag (`git tag v1.1.0 && git push origin v1.1.0`).
 3. The workflow validates the tag, runs Rust and installer gates, builds static `x86_64` and `aarch64` `musl` archives, generates `SHA256SUMS` and build provenance attestations, publishes the GitHub Release with `install.sh`, and runs a post-publish clean-container smoke test.
+
+---
+
+## راهنمای فارسی (Yalda Calendar)
+
+**تقویم یلدا (Yalda Calendar)** یک تقویم دوزبانهٔ سریع، کاملاً آفلاین و تحت ترمینال برای نمایش هم‌زمان تقویم **میلادی** و **جلالی (شمسی)** است که به زبان Rust نوشته شده است.
+
+### ویژگی‌ها
+
+- **تقویم هم‌زمان میلادی و جلالی**: تبدیل دقیق و دوسویهٔ تاریخ‌ها (۱۹۰۰ تا ۲۱۰۰ میلادی / ۱۲۷۹ تا ۱۴۷۹ شمسی) با محاسبهٔ دقیق سال‌های کبیسه و عنوان ماه‌های متقاطع.
+- **حالت فشرده (`ycal`)**: چاپ سریع تقویم در خروجی ترمینال بدون تغییر صفحه، با سه چیدمان `dual` (کنار هم)، `merged` (تلفیقی در یک جدول) و `single` (تک‌تقویم) متناسب با عرض ترمینال.
+- **حالت تمام‌صفحه (`yalda-calendar`)**: رابط کاربری تعاملی ترمینال (TUI) شامل نمای ماه، نمای سال، رویدادهای ۶۰ روز آینده، پرش سریع به تاریخ (`g`) و جست‌وجوی رویداد (`/`).
+- **حالت تعاملی خطی (`-i` / `--inline`)**: پیمایش ماه‌ها و سال‌ها در حدود ۱۰ تا ۱۲ خط از ترمینال بدون ورود به صفحهٔ تمام‌صفحه.
+- **رویدادهای فرهنگی و مدنی**: جشن‌های باستانی ایران (نوروز، یلدا، مهرگان، تیرگان، سده، چهارشنبه‌سوری، سیزده‌بدر، سپندارمذگان) در کنار مناسبت‌های مدنی استاندارد، قابل ویرایش در فایل‌های TOML.
+- **تم‌های پاستلی**: تم‌های `pastel-bloom`، `pastel-daylight` و `high-contrast` با سازگاری خودکار رنگ (`truecolor` ← `256` ← `16` ← سیاه‌وسفید) و پشتیبانی از `NO_COLOR`.
+
+### نصب سریع
+
+نصب باینری‌ها (`yalda-calendar` و `ycal`) در `~/.local/bin` و صفحات راهنمای `man` (`ycal.1` و `yalda-calendar.1`) در `~/.local/share/man/man1`:
+
+```sh
+curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh
+```
+
+برای پیش‌نمایش قبل از نصب (`--dry-run`) یا حذف کامل (`--uninstall`):
+
+```sh
+curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- --dry-run
+curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- --uninstall
+```
+
+- اسکریپت نصب هیچ‌گاه از `root` یا `sudo` استفاده نمی‌کند، هیچ تله‌متری یا ردیابی ندارد، قبل از نصب چک‌سام SHA-256 را بررسی می‌کند و پیش از ویرایش فایل‌های شل از شما اجازه می‌گیرد و نسخهٔ پشتیبان می‌سازد.
+- برای نصب سیستمی (توسط مدیر بسته یا به‌صورت دستی)، مسیر استاندارد صفحات راهنما `/usr/local/share/man/man1` است.
+
+### شروع سریع و راهنمای دستورها
+
+```sh
+ycal                 # نمایش فشردهٔ ماه جاری
+ycal -3e             # نمایش سه‌ماهه همراه با رویدادها
+ycal -j azar 1405    # پرش به آذر ۱۴۰۵ با تقویم اصلی جلالی
+ycal -f              # اجرای حالت تمام‌صفحه (معادل yalda-calendar)
+ycal events --days 14 --json   # فهرست رویدادهای ۱۴ روز آینده در قالب JSON
+ycal convert -j 1405-09-16     # تبدیل تاریخ جلالی به میلادی
+```
+
+#### راهنمای CLI و صفحات `man`
+
+- `ycal -h` (یا `yalda-calendar -h`): راهنمای کوتاه (~۲۰ خط) شامل پرکاربردترین گزینه‌ها و زیرفرمان‌ها.
+- `ycal --help`: راهنمای کامل و دسته‌بندی‌شده در گروه‌های **Mode**، **Layout** (`dual`، `merged`، `single`)، **Calendar**، **Range** و **Other**.
+- `ycal <command> --help`: راهنمای اختصاصی هر زیرفرمان (`events` / `e`، `month` / `m`، `convert`، `today` / `t`، `full` / `f`).
+- `man ycal` و `man yalda-calendar`: صفحهٔ راهنمای کامل یونیکس شامل توضیح قانون «آخرین پرچم متعارض برنده است»، تفاوت پیش‌فرض `ycal` (فشرده) و `yalda-calendar` (تمام‌صفحه)، مثال‌ها و کدهای خروج.
+
+### میانبرهای صفحه‌کلید (حالت تمام‌صفحه)
+
+| کلید | عملکرد |
+| --- | --- |
+| `h`/`Left`، `l`/`Right` | جابه‌جایی یک روز (نمای ماه) یا یک ماه (نمای سال) |
+| `k`/`Up`، `j`/`Down` | جابه‌جایی یک هفته (نمای ماه) یا یک ردیف (نمای سال) |
+| `[` / `]` | ماه قبل / بعد (یا سال قبل / بعد در نمای سال) |
+| `Tab` یا `m` | تغییر تقویم اصلی (میلادی / جلالی) |
+| `t` | پرش به امروز |
+| `1` / `2` (`y`) / `3` (`u`) | نمای ماه / نمای سال / رویدادهای ۶۰ روز آینده |
+| `g` / `/` | پرش سریع به تاریخ / جست‌وجوی رویداد |
+| `q`، `Esc`، `Ctrl+c` | خروج (یا بازگشت به نمای ماه) |
+
+### توسعه و ساخت از سورس
+
+```sh
+cargo build --release
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+tests/installer/run_tests.sh
+```

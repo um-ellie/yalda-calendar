@@ -1,0 +1,209 @@
+.TH YCAL 1 "2026-12-08" "yalda-calendar 1.1.0" "User Commands"
+.SH NAME
+ycal, yalda-calendar \- dual Gregorian and Jalali (Persian) terminal calendar
+.SH SYNOPSIS
+.B ycal
+[\fIOPTIONS\fR] [\fITARGET\fR]
+.br
+.B ycal
+\fICOMMAND\fR [\fIARGS\fR]
+.br
+.B yalda-calendar
+[\fIOPTIONS\fR] [\fITARGET\fR]
+.SH DESCRIPTION
+.B Yalda Calendar
+is an offline terminal calendar that displays Gregorian and Jalali (Persian)
+dates side by side, together with Iranian cultural festivals and secular civic
+holidays.
+.PP
+Although
+.B ycal
+and
+.B yalda-calendar
+share the same options and subcommands, they differ in their default interactive
+mode when invoked without arguments on a terminal:
+.TP
+.B ycal
+Defaults to
+.B compact
+scrollback output (the current month grid printed directly to the terminal).
+.TP
+.B yalda-calendar
+Defaults to
+.B full-screen
+interactive TUI mode.
+.PP
+When stdout is not a terminal (for example, when piped), both binaries fall back
+to non-interactive compact output with no ANSI escape codes. A user configuration
+file can override the default mode, and command-line flags always override
+settings.
+.SH COMMANDS
+Each subcommand accepts
+.B \-h
+or
+.B \-\-help
+for focused usage information.
+.TP
+.BR today ", " t " [\fB\-\-json\fR]"
+Print today's date in both Gregorian and Jalali calendars.
+.TP
+.BR events ", " e " [\fB\-\-from\fR \fIDATE\fR] [\fB\-\-days\fR \fIN\fR] [\fB\-\-json\fR]"
+List cultural and civic events in chronological order starting from
+.I DATE
+(default: today) over
+.I N
+days (0..=3650, default: 30).
+.TP
+.BR month ", " m " [\fB\-g\fR|\fB\-j\fR] [\fITARGET\fR] [\fB\-\-json\fR]"
+Print a static, non-interactive dual-calendar month grid for
+.I TARGET
+(default: current month).
+.TP
+.BR full ", " f
+Launch the full-screen interactive calendar TUI.
+.TP
+.BR convert " (\fB\-g\fR|\fB\-j\fR) \fIDATE\fR [\fB\-\-json\fR]"
+Convert an explicit date between Gregorian and Jalali. The source calendar must
+be specified via
+.BR \-g /\-\-gregorian ,
+.BR \-j /\-\-jalali ,
+or a
+.BR g: / j:
+prefix on
+.IR DATE .
+.TP
+.BR help " [\fICOMMAND\fR]"
+Print full CLI help, or focused help for
+.IR COMMAND .
+.SH OPTIONS
+For mutually exclusive options in
+.BR Mode ,
+.BR Layout ,
+and
+.BR Calendar ,
+the
+.B last conflicting flag wins
+(for example,
+.B ycal \-c \-f
+launches full-screen mode, and
+.B ycal \-g \-j
+uses Jalali as the primary calendar). Single-letter flags may be combined
+(for example,
+.BR \-3e " or " \-jy ).
+.SS Mode
+.TP
+.BR \-c ", " \-\-compact
+Non-interactive scrollback calendar (default for
+.BR ycal ).
+.TP
+.BR \-f ", " \-\-full
+Full-screen interactive TUI (default for
+.BR yalda\-calendar ).
+.TP
+.BR \-i ", " \-\-inline
+Compact inline interactive mode in the terminal.
+.SS Layout
+.TP
+.BR \-d ", " \-\-dual
+Dual layout: side-by-side Gregorian and Jalali month grids.
+.TP
+.BR \-m ", " \-\-merged
+Merged layout: single grid showing primary dates with secondary calendar dates
+inside each cell.
+.TP
+.BR \-s ", " \-\-single
+Single layout: primary calendar grid only.
+.SS Calendar
+.TP
+.BR \-g ", " \-\-gregorian
+Use Gregorian as the primary calendar.
+.TP
+.BR \-j ", " \-\-jalali
+Use Jalali (Persian) as the primary calendar.
+.SS Range
+.TP
+.B \-3
+Show three months (previous, current, and next).
+.TP
+.BR \-y ", " \-\-year
+Show the full 12-month year view.
+.SS Other
+.TP
+.BR \-e ", " \-\-events
+Show cultural and civic events below the calendar.
+.TP
+.BR \-t ", " \-\-today
+Print a one-line today summary above the calendar.
+.TP
+.BR \-w ", " \-\-width " \fIN\fR"
+Force output width to
+.I N
+columns (positive integer).
+.TP
+.B \-\-json
+Output machine-readable JSON with no ANSI escape codes (supported by
+.BR today ,
+.BR events ,
+.BR month ,
+and
+.BR convert ).
+.TP
+.BR \-h ", " \-\-help
+Print short help (\fB\-h\fR) or full grouped help (\fB\-\-help\fR) and exit.
+.TP
+.BR \-V ", " \-\-version
+Print version information and exit.
+.SH DATE TARGETS
+Positional
+.I TARGET
+tokens jump compact mode to a specific month or date, including Gregorian or
+Jalali year-month pairs (e.g.,
+.BR 2026\-12 ,
+.BR "azar 1405" ),
+month names (e.g.,
+.BR farvardin ,
+.BR dec ),
+or relative offsets (e.g.,
+.BR next ,
+.BR "prev 2" ).
+.SH EXAMPLES
+.TP
+.B ycal
+Show the current month in compact mode.
+.TP
+.B ycal \-3e
+Show a 3-month view with events below.
+.TP
+.B ycal \-j azar 1405
+Show Azar 1405 with Jalali as the primary calendar.
+.TP
+.B ycal convert \-j 1405\-09\-16
+Convert 16 Azar 1405 to Gregorian.
+.TP
+.B ycal events \-\-days 14 \-\-json
+List events for the next 14 days as JSON.
+.SH FILES
+.TP
+.I ~/.config/yalda-calendar/settings.toml
+Optional user settings file.
+.TP
+.I ~/.config/yalda-calendar/events/
+Optional user-defined event TOML files.
+.TP
+.IR ~/.local/share/man/man1/ycal.1 ", " ~/.local/share/man/man1/yalda-calendar.1
+Per-user manual page locations (or
+.I /usr/local/share/man/man1/
+for system-wide installations).
+.SH EXIT STATUS
+.TP
+.B 0
+Successful execution (including
+.BR \-h ,
+.BR \-\-help ,
+and
+.BR \-V /\-\-version ).
+.TP
+.B 1
+Invalid arguments, unknown flags, invalid dates, or runtime error.
+.SH SEE ALSO
+.BR yalda-calendar (1)
