@@ -508,10 +508,10 @@ run_inst "${sb}" --no-modify-path --shell bash >/dev/null
 [ -f "${sb}/home/.local/share/man/man1/ycal.1" ] || fail "24. ycal.1 not installed"
 [ -f "${sb}/home/.local/share/man/man1/yalda-calendar.1" ] || fail "24. yalda-calendar.1 not installed"
 if command -v man >/dev/null 2>&1; then
-    man_ycal=$(MANPATH="${sb}/home/.local/share/man" man ycal | col -b 2>/dev/null || MANPATH="${sb}/home/.local/share/man" man ycal)
-    man_yc=$(MANPATH="${sb}/home/.local/share/man" man yalda-calendar | col -b 2>/dev/null || MANPATH="${sb}/home/.local/share/man" man yalda-calendar)
+    man_ycal=$(MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 MANPATH="${sb}/home/.local/share/man" man ycal | col -b 2>/dev/null || MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 MANPATH="${sb}/home/.local/share/man" man ycal)
+    man_yc=$(MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 MANPATH="${sb}/home/.local/share/man" man yalda-calendar | col -b 2>/dev/null || MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 MANPATH="${sb}/home/.local/share/man" man yalda-calendar)
     [ "${man_ycal}" = "${man_yc}" ] || fail "24. man ycal and man yalda-calendar differ"
-    printf '%s' "${man_ycal}" | grep -Fq "YCAL(1)" || fail "24. man ycal missing expected content"
+    printf '%s' "${man_ycal}" | grep -Fq "dual Gregorian and Jalali" || fail "24. man ycal missing expected content"
 fi
 run_inst "${sb}" --uninstall --yes >/dev/null
 [ ! -e "${sb}/home/.local/share/man/man1/ycal.1" ] || fail "24. ycal.1 left after uninstall"
