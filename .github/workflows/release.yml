@@ -96,6 +96,7 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.100.1 --target "${TARGET}" --no-self-update
           rustup default 1.100.1
+          rustup target add "${TARGET}"
           rustc --version
           cargo --version
 
