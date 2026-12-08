@@ -1,0 +1,26 @@
+FROM fedora:40
+
+RUN dnf install -y \
+    bash \
+    zsh \
+    fish \
+    dash \
+    curl \
+    wget \
+    ca-certificates \
+    tar \
+    gzip \
+    coreutils \
+    shadow-utils \
+    python3 \
+    && dnf clean all
+
+RUN useradd -m -s /bin/bash testuser
+WORKDIR /workspace
+COPY install.sh /workspace/install.sh
+COPY tests/installer/suite.sh /workspace/tests/installer/suite.sh
+
+USER testuser
+ENV HOME=/home/testuser
+ENV USER=testuser
+CMD ["sh", "/workspace/tests/installer/suite.sh"]

@@ -61,17 +61,31 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Run tests
+      - name: Run Rust tests
         run: cargo test --locked
 
+      - name: Run installer lint and container tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          tests/installer/run_tests.sh
+
   build:
-    name: Build Linux x86_64 Binaries
+    name: Build Static Linux (${{ matrix.target }})
     needs: validate
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     env:
-      TARGET: x86_64-unknown-linux-gnu
+      TARGET: ${{ matrix.target }}
     steps:
       - name: Checkout tagged source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -88,7 +102,7 @@ jobs:
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Build release binaries
+      - name: Build static release binaries
         run: cargo build --release --locked --bins --target "${TARGET}"
 
       - name: Package and verify release archive
@@ -113,32 +127,48 @@ jobs:
           done
           shopt -u nullglob
 
+          cat > "${STAGE_DIR}/README.txt" <<EOF
+          Yalda Calendar (${TAG}) - ${TARGET}
+
+          Run 'yalda-calendar --help' or 'ycal --help' for usage.
+          Documentation: https://github.com/${GITHUB_REPOSITORY}#readme
+          EOF
+
           tar -czf "${DIST_DIR}/${ARCHIVE}" -C "${STAGE_DIR}" .
 
-          # Verify both expected executables are present in the finalized archive
           ARCHIVE_LIST="$(tar -tzf "${DIST_DIR}/${ARCHIVE}")"
           echo "${ARCHIVE_LIST}"
           echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?yalda-calendar'
           echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?ycal'
+          echo "${ARCHIVE_LIST}" | grep -qxE '(\./)?README\.txt'
 
       - name: Upload release archive artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: release-archives
+          name: release-archive-${{ matrix.target }}
           path: ${{ runner.temp }}/dist/*.tar.gz
           if-no-files-found: error
 
   release:
-    name: Checksum & Publish GitHub Release
+    name: Attest & Publish GitHub Release
     needs: [validate, build]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - name: Checkout install.sh from tagged source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: install.sh
+          sparse-checkout-cone-mode: false
+
       - name: Download release archive artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: release-archives
+          pattern: release-archive-*
+          merge-multiple: true
           path: dist
 
       - name: Generate and verify SHA256SUMS
@@ -149,6 +179,11 @@ jobs:
           sha256sum yalda-calendar-*.tar.gz > SHA256SUMS
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
+
+      - name: Generate build provenance attestations
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/yalda-calendar-*.tar.gz
 
       - name: Publish GitHub Release
         env:
@@ -162,9 +197,66 @@ jobs:
             echo "Error: GitHub Release for tag '${TAG}' already exists" >&2
             exit 1
           fi
+
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "## Yalda Calendar ${TAG}"
+            echo ""
+            echo "### Quick Install (Linux, Per-User, No Root)"
+            echo ""
+            echo '```sh'
+            echo "curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | sh"
+            echo '```'
+            echo ""
+            echo "### Verify Downloads"
+            echo ""
+            echo "SHA-256 checksums (\`SHA256SUMS\`):"
+            echo ""
+            echo '```text'
+            cat dist/SHA256SUMS
+            echo '```'
+            echo ""
+            echo "Verify build provenance with the GitHub CLI:"
+            echo ""
+            echo '```sh'
+            echo "gh attestation verify yalda-calendar-${TAG}-x86_64-unknown-linux-musl.tar.gz --repo ${GITHUB_REPOSITORY}"
+            echo '```'
+          } > "${NOTES_FILE}"
+
           gh release create "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${TAG}" \
+            --notes-file "${NOTES_FILE}" \
             --generate-notes \
             dist/yalda-calendar-*.tar.gz \
-            dist/SHA256SUMS
+            dist/SHA256SUMS \
+            install.sh
+
+  smoke-test:
+    name: Smoke-Test Published Release
+    needs: [release]
+    runs-on: ubuntu-22.04
+    permissions: {}
+    steps:
+      - name: Install and verify published release in clean container
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          EXPECTED_VER="${TAG#v}"
+          INSTALL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/install.sh"
+
+          docker run --rm --user 1000:1000 \
+            -e TAG="${TAG}" \
+            -e EXPECTED_VER="${EXPECTED_VER}" \
+            -e INSTALL_URL="${INSTALL_URL}" \
+            fedora:40 sh -eu -c '
+              TMP_HOME=$(mktemp -d /tmp/yc-smoke.XXXXXX)
+              trap "rm -rf \"${TMP_HOME}\"" EXIT
+              export HOME="${TMP_HOME}"
+              export USER="smoke"
+              curl -fsSL "${INSTALL_URL}" | sh -s -- --yes
+              ACTUAL_OUT=$("${HOME}/.local/bin/ycal" --version)
+              echo "ycal --version -> ${ACTUAL_OUT}"
+              echo "${ACTUAL_OUT}" | grep -Fq "${EXPECTED_VER}"
+            '

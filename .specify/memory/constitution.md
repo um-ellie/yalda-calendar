@@ -1,10 +1,10 @@
 <!--
 Sync Impact Report:
-- Version change: 1.1.0 -> 1.2.0
+- Version change: 1.2.0 -> 1.3.0
 - Modified principles: None
 - Added sections:
-  - X. Documentation and Repository Hygiene (under Core Principles)
-  - Required Documentation & Repository Hygiene Gate (under Development Workflow and Quality Gates)
+  - XI. Respect for the User in Everything We Ship (under Core Principles)
+  - User-Respecting Installation & Lifecycle Gate (under Development Workflow and Quality Gates)
 - Removed sections: None
 - Follow-up TODOs: None
 -->
@@ -157,6 +157,63 @@ any task is considered done, the following checklist MUST be executed:
    which of these files were updated and why, or state `"README/.gitignore checked: no changes
    needed"` with a one-line reason. Silently skipping this check is prohibited.
 
+### XI. Respect for the User in Everything We Ship
+
+Everything that installs, updates, configures, or removes software on a user's machine (including
+installer scripts, release assets, and in-app commands) MUST follow these rules:
+
+1. **Transparency**:
+   - Before changing anything, the tool MUST show the user a clear plan: what will be downloaded
+     and from where, which exact files and directories will be created, and which exact existing
+     files will be edited, with the exact lines that will be added.
+   - After finishing, the tool MUST print a complete, plain-language summary: what was installed,
+     what was changed, which backups were made and where, how to activate it, how to check the
+     installed version, and how to undo everything.
+   - All messages MUST be written in clear, calm, plain English for non-experts, explaining what
+     is happening and why, with no unexplained jargon, no alarming wording, and no marketing tone.
+2. **Consent**:
+   - Anything beyond placing the program's own files (for example, editing a shell startup file)
+     MUST require the user's explicit consent or an explicit flag that grants it. Without a way
+     to prompt (no interactive terminal) and without such a flag, the tool MUST NOT make that
+     change and MUST print the exact manual steps instead.
+   - The user MUST always be able to decline any optional step and still receive a working
+     installation.
+3. **Minimal Footprint and Least Privilege**:
+   - Tools MUST NEVER require or use `root` or `sudo`, and MUST refuse to run as `root`.
+   - Tools MUST touch only the program's own files and the specific, documented lines in shell
+     startup files, and MUST NEVER modify, overwrite, or delete anything else.
+   - Tools MUST NOT shadow or replace existing commands on the user's system; if a command name
+     is already taken by something that is not ours, the tool MUST leave it alone and inform
+     the user.
+   - `PATH` updates MUST append to `PATH` and MUST NEVER prepend, so system commands are never
+     shadowed.
+4. **Privacy**:
+   - There MUST be no telemetry, analytics, tracking, or phone-home behavior of any kind. The
+     only permitted network access is downloading the requested release files from the project's
+     official GitHub release.
+   - No personal data MUST be collected, stored, or transmitted.
+5. **Reversibility and Safety**:
+   - Every installation MUST be fully reversible with one command using a record of exactly what
+     was installed; uninstallation MUST remove only what the installer created.
+   - The user's own settings and data MUST NEVER be deleted unless the user explicitly requests
+     it and confirms.
+   - Any file MUST be backed up before editing—preserving its permissions, symlinks, and line
+     endings—and the user MUST be told where the backup is located.
+   - If any step fails, the tool MUST roll back to the previous state and state clearly what was
+     reverted.
+   - Integrity (checksums) MUST be verified before installing anything, and unverified downloads
+     MUST NEVER be executed or installed.
+6. **Honest and Inspectable**:
+   - Everything the installer does MUST be documented in `README.md` in plain language, including
+     a section on how to read the script before running it and a table of what it does and does
+     not do.
+   - The installer MUST support a dry-run mode that changes nothing and shows what would happen.
+   - Tools MUST respect the user's environment: `NO_COLOR`, XDG directories, `ZDOTDIR`, and the
+     user's chosen shell.
+
+These rules MUST be enforced in every specification, plan, task list, and implementation that
+touches installation, updating, configuration, or removal.
+
 ## Technical Constraints
 
 - **Target Runtime**: Native Rust binary (`yalda-calendar`) for Linux (primary) and Unix-like
@@ -180,6 +237,10 @@ any task is considered done, the following checklist MUST be executed:
   list, and implementation MUST include and complete the Section X checklist (`README.md`,
   `.gitignore`, `--help`/`--version`/`Cargo.toml`/`CHANGELOG.md`/sample files sync, and
   explicit completion reporting) before a task is marked done.
+- **User-Respecting Installation & Lifecycle Gate**: Every specification, plan, task list, and
+  implementation that touches installation, updating, configuration, or removal MUST verify
+  compliance with all Section XI rules (transparency, consent, minimal footprint/least
+  privilege, privacy, reversibility/safety, and inspectability).
 
 ## Governance
 
@@ -193,4 +254,4 @@ accompanied by a semantic version bump (`MAJOR.MINOR.PATCH`):
 All specifications, implementation plans, tasks, and code reviews MUST verify compliance with
 this constitution, and any intentional exception or complexity MUST be explicitly justified.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.3.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08

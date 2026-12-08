@@ -1,0 +1,26 @@
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    zsh \
+    fish \
+    dash \
+    curl \
+    wget \
+    ca-certificates \
+    tar \
+    gzip \
+    coreutils \
+    passwd \
+    python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -s /bin/bash testuser
+WORKDIR /workspace
+COPY install.sh /workspace/install.sh
+COPY tests/installer/suite.sh /workspace/tests/installer/suite.sh
+
+USER testuser
+ENV HOME=/home/testuser
+ENV USER=testuser
+CMD ["sh", "/workspace/tests/installer/suite.sh"]
