@@ -297,7 +297,7 @@ jobs:
               sha256sum -c SHA256SUMS
               ARCHIVE="yalda-calendar-${TAG}-x86_64-unknown-linux-musl.tar.gz"
               mkdir -p "${HOME}/.local/bin"
-              tar -xzf "${ARCHIVE}" -C "${HOME}/.local/bin" yalda-calendar ycal
+              tar -xzf "${ARCHIVE}" -C "${HOME}/.local/bin"
               ACTUAL_OUT=$("${HOME}/.local/bin/ycal" --version)
               echo "ycal --version -> ${ACTUAL_OUT}"
               echo "${ACTUAL_OUT}" | grep -Fq "${EXPECTED_VER}"
