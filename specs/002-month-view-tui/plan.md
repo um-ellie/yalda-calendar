@@ -1,6 +1,6 @@
 # Implementation Plan: Terminal Month View
 
-**Branch**: `002-month-view-tui` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/002-month-view-tui/spec.md)
+**Branch**: `002-month-view-tui` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/002-month-view-tui/spec.md)
 
 **Input**: Feature specification from `/specs/002-month-view-tui/spec.md`
 

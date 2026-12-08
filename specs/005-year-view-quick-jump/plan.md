@@ -1,6 +1,6 @@
 # Implementation Plan: Year Overview & Quick Date Jumping
 
-**Branch**: `005-year-view-quick-jump` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/005-year-view-quick-jump/spec.md)
+**Branch**: `005-year-view-quick-jump` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/005-year-view-quick-jump/spec.md)
 
 **Input**: Feature specification from `/specs/005-year-view-quick-jump/spec.md`
 

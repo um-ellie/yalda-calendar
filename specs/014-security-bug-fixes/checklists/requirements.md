@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-09
-**Feature**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/spec.md)
+**Feature**: [spec.md](specs/014-security-bug-fixes/spec.md)
 
 ## Content Quality
 

@@ -219,7 +219,8 @@ fn render_warning_banner(
     warnings: &[String],
     theme: &ResolvedTheme,
 ) {
-    let text = format!("Warning: {}", warnings[0]);
+    let safe = crate::events::loader::sanitize_terminal_text(&warnings[0]);
+    let text = format!("Warning: {safe}");
     let p = Paragraph::new(text).style(theme.warning);
     frame.render_widget(p, area);
 }

@@ -1,7 +1,7 @@
 # Tasks: Installer PATH Verification & Consent Flow
 
 **Input**: Design documents from `/specs/011-installer-path-verification/`  
-**Prerequisites**: [plan.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/plan.md), [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/spec.md), [research.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/research.md), [data-model.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/data-model.md), [installer-cli.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/contracts/installer-cli.md), [quickstart.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/quickstart.md)
+**Prerequisites**: [plan.md](specs/011-installer-path-verification/plan.md), [spec.md](specs/011-installer-path-verification/spec.md), [research.md](specs/011-installer-path-verification/research.md), [data-model.md](specs/011-installer-path-verification/data-model.md), [installer-cli.md](specs/011-installer-path-verification/contracts/installer-cli.md), [quickstart.md](specs/011-installer-path-verification/quickstart.md)
 
 **Tests**: Included because the feature specification explicitly mandates container and pseudo-terminal acceptance tests covering 9 specific scenarios.
 

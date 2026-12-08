@@ -86,10 +86,10 @@ pub fn parse_date_target_tokens(
 
     if tokens.len() == 1 {
         if let Some((y, m)) = parse_yyyy_mm_dash(first) {
-            let cal = classify_year(y)?;
             if !(1..=12).contains(&m) {
                 return Err(format!("Month '{m}' out of range 1..=12."));
             }
+            let cal = classify_year_month(y, m)?;
             return Ok(DateTarget::Month {
                 calendar: cal,
                 year: Some(y),
@@ -132,9 +132,9 @@ pub fn parse_date_target_tokens(
             .ok()
             .filter(|_| second.len() == 4)
             .ok_or_else(|| format!("Invalid year '{second}'. Expected 4-digit year."))?;
-        let year_cal = classify_year(year)?;
 
         if let Some((name_cal, m)) = parse_month_name(first) {
+            let year_cal = classify_year_month(year, m)?;
             if name_cal != year_cal {
                 return Err(format!(
                     "Month '{first}' and year '{second}' belong to different calendars."
@@ -149,6 +149,7 @@ pub fn parse_date_target_tokens(
 
         if let Ok(m) = first.parse::<u8>() {
             if (1..=12).contains(&m) {
+                let year_cal = classify_year_month(year, m)?;
                 return Ok(DateTarget::Month {
                     calendar: year_cal,
                     year: Some(year),
@@ -160,6 +161,13 @@ pub fn parse_date_target_tokens(
     }
 
     Err("Too many date target arguments.".to_owned())
+}
+
+fn classify_year_month(year: i32, month: u8) -> Result<CalendarMode, String> {
+    if year == 1278 && (10..=12).contains(&month) {
+        return Ok(CalendarMode::JalaliPrimary);
+    }
+    classify_year(year)
 }
 
 fn classify_year(year: i32) -> Result<CalendarMode, String> {
@@ -355,5 +363,50 @@ mod tests {
         );
         assert!(parse_date_target_tokens(&["-2".into()], g).is_err());
         assert!(parse_date_target_tokens(&["azar".into(), "2026".into()], g).is_err());
+
+        // APP-04: 1278-10..=1278-12 are valid lower-boundary Jalali months
+        assert_eq!(
+            parse_date_target_tokens(&["1278-10".into()], j).unwrap(),
+            DateTarget::Month {
+                calendar: j,
+                year: Some(1278),
+                month: 10
+            }
+        );
+        assert_eq!(
+            parse_date_target_tokens(&["dey".into(), "1278".into()], j).unwrap(),
+            DateTarget::Month {
+                calendar: j,
+                year: Some(1278),
+                month: 10
+            }
+        );
+        assert!(parse_date_target_tokens(&["1278-09".into()], j).is_err());
+        assert!(parse_date_target_tokens(&["1278".into()], j).is_err());
+    }
+
+    #[test]
+    fn property_parse_date_target_tokens_never_panics() {
+        let mut seed: u64 = 0x1234_5678_9ABC_DEF0;
+        let alphabet = b"abcdefghijklmnopqrstuvwxyz0123456789-+: ";
+        for _ in 0..1000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let tok_count = (seed as usize) % 4;
+            let mut tokens = Vec::with_capacity(tok_count);
+            let mut x = seed;
+            for _ in 0..tok_count {
+                let len = (x as usize) % 16;
+                let mut t = String::with_capacity(len);
+                for _ in 0..len {
+                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    t.push(alphabet[(x >> 32) as usize % alphabet.len()] as char);
+                }
+                tokens.push(t);
+            }
+            let _ = parse_date_target_tokens(&tokens, CalendarMode::GregorianPrimary);
+            let _ = parse_date_target_tokens(&tokens, CalendarMode::JalaliPrimary);
+        }
     }
 }

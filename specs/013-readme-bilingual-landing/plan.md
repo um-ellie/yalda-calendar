@@ -1,6 +1,6 @@
 # Implementation Plan: Bilingual README Landing Page & Modular Docs
 
-**Branch**: `013-readme-bilingual-landing` | **Date**: 2026-12-08 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/013-readme-bilingual-landing/spec.md)  
+**Branch**: `013-readme-bilingual-landing` | **Date**: 2026-12-08 | **Spec**: [spec.md](specs/013-readme-bilingual-landing/spec.md)  
 **Input**: Feature specification from `/specs/013-readme-bilingual-landing/spec.md`
 
 ## Summary

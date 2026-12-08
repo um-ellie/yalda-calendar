@@ -1,6 +1,7 @@
 //! TOML event file loading, config-directory seeding, and validation.
 
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -38,22 +39,50 @@ pub fn default_events_dir() -> Option<PathBuf> {
     })
 }
 
+/// Maximum permitted byte size for a single event TOML file (1 MiB).
+pub const MAX_EVENT_FILE_BYTES: u64 = 1_048_576;
+
+fn push_sanitized_warning(warnings: &mut Vec<String>, msg: String) {
+    warnings.push(sanitize_terminal_text(&msg));
+}
+
+fn read_bounded_toml(path: &Path) -> Result<String, std::io::Error> {
+    let file = fs::File::open(path)?;
+    let mut buf = Vec::new();
+    file.take(MAX_EVENT_FILE_BYTES + 1).read_to_end(&mut buf)?;
+    if buf.len() as u64 > MAX_EVENT_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds 1 MiB size limit",
+        ));
+    }
+    String::from_utf8(buf)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))
+}
+
+fn seed_file_if_missing(path: &Path, content: &str) -> std::io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => return Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err),
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(content.as_bytes())
+}
+
 /// Ensures `dir` exists and seeds default `jalali.toml` / `gregorian.toml`
-/// if either file is missing.
+/// if either file is missing (without following or overwriting symlinks).
 ///
 /// # Errors
 ///
 /// Returns an `io::Error` if creating the directory or writing seed files fails.
 pub fn seed_default_events_dir(dir: &Path) -> std::io::Result<()> {
     fs::create_dir_all(dir)?;
-    let jalali_path = dir.join("jalali.toml");
-    if !jalali_path.exists() {
-        fs::write(&jalali_path, DEFAULT_JALALI_TOML)?;
-    }
-    let gregorian_path = dir.join("gregorian.toml");
-    if !gregorian_path.exists() {
-        fs::write(&gregorian_path, DEFAULT_GREGORIAN_TOML)?;
-    }
+    seed_file_if_missing(&dir.join("jalali.toml"), DEFAULT_JALALI_TOML)?;
+    seed_file_if_missing(&dir.join("gregorian.toml"), DEFAULT_GREGORIAN_TOML)?;
     Ok(())
 }
 
@@ -66,10 +95,10 @@ pub fn load_events_from_dir(dir: &Path) -> EventLoadReport {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(err) => {
-            report.warnings.push(format!(
-                "Could not read events directory {}: {err}",
-                dir.display()
-            ));
+            push_sanitized_warning(
+                &mut report.warnings,
+                format!("Could not read events directory {}: {err}", dir.display()),
+            );
             return report;
         }
     };
@@ -86,11 +115,12 @@ pub fn load_events_from_dir(dir: &Path) -> EventLoadReport {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("events.toml");
-        match fs::read_to_string(&path) {
+        match read_bounded_toml(&path) {
             Ok(content) => parse_toml_into_report(filename, &content, &mut report),
-            Err(err) => report
-                .warnings
-                .push(format!("Could not read {filename}: {err}")),
+            Err(err) => push_sanitized_warning(
+                &mut report.warnings,
+                format!("Could not read {filename}: {err}"),
+            ),
         }
     }
 
@@ -100,12 +130,14 @@ pub fn load_events_from_dir(dir: &Path) -> EventLoadReport {
 /// Parses a single TOML string into `report`, validating each `[[events]]` entry
 /// independently so one malformed entry does not discard valid siblings.
 pub fn parse_toml_into_report(source_name: &str, content: &str, report: &mut EventLoadReport) {
+    let safe_source = sanitize_terminal_text(source_name);
     let parsed: EventFile = match toml::from_str(content) {
         Ok(f) => f,
         Err(err) => {
-            report
-                .warnings
-                .push(format!("Invalid TOML in {source_name}: {err}"));
+            push_sanitized_warning(
+                &mut report.warnings,
+                format!("Invalid TOML in {safe_source}: {err}"),
+            );
             return;
         }
     };
@@ -117,25 +149,35 @@ pub fn parse_toml_into_report(source_name: &str, content: &str, report: &mut Eve
                 sanitize_event(&mut ev);
                 match validate_event(&ev) {
                     Ok(()) => report.events.push(ev),
-                    Err(msg) => report.warnings.push(format!(
-                        "Skipped event #{entry_num} ('{}') in {source_name}: {msg}",
-                        ev.name_en
-                    )),
+                    Err(msg) => push_sanitized_warning(
+                        &mut report.warnings,
+                        format!(
+                            "Skipped event #{entry_num} ('{}') in {safe_source}: {msg}",
+                            ev.name_en
+                        ),
+                    ),
                 }
             }
-            Err(err) => report.warnings.push(format!(
-                "Skipped malformed event #{entry_num} in {source_name}: {err}"
-            )),
+            Err(err) => push_sanitized_warning(
+                &mut report.warnings,
+                format!("Skipped malformed event #{entry_num} in {safe_source}: {err}"),
+            ),
         }
     }
 }
 
-fn sanitize_terminal_text(input: &str) -> String {
+/// Sanitizes a string for safe terminal output by replacing newlines/tabs with
+/// spaces and stripping all other control characters and Unicode bidi overrides.
+#[must_use]
+pub fn sanitize_terminal_text(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
         if ch == '\n' || ch == '\r' || ch == '\t' {
             out.push(' ');
-        } else if !ch.is_control() {
+        } else if !ch.is_control()
+            && !('\u{202A}'..='\u{202E}').contains(&ch)
+            && !('\u{2066}'..='\u{2069}').contains(&ch)
+        {
             out.push(ch);
         }
     }

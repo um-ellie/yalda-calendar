@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning  
 **Created**: 2026-12-08  
-**Feature**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/009-user-installer/spec.md)
+**Feature**: [spec.md](specs/009-user-installer/spec.md)
 
 ## Content Quality
 

@@ -156,3 +156,66 @@ fn month_prints_static_grid_and_json_without_tty() {
     assert!(j_json.contains("\"mode\":\"jalali\""));
     assert!(j_json.contains("Azar 1405"));
 }
+
+#[test]
+fn boundary_jalali_1278_10_succeeds_and_1278_09_fails() {
+    let ok = bin().args(["-j", "1278-10"]).output().unwrap();
+    assert!(
+        ok.status.success(),
+        "expected 1278-10 to succeed, stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert!(String::from_utf8_lossy(&ok.stdout).contains("1278"));
+
+    let bad = bin().args(["-j", "1278-09"]).output().unwrap();
+    assert!(!bad.status.success());
+}
+
+#[test]
+fn broken_pipe_exits_cleanly_without_panic() {
+    use std::fmt::Write as _;
+    use std::io::Read;
+    use std::process::Stdio;
+
+    let dir = std::env::temp_dir().join(format!("yc-epipe-{}", std::process::id()));
+    let events_dir = dir.join("yalda-calendar").join("events");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&events_dir).unwrap();
+
+    let mut big_toml = String::new();
+    for i in 0..2000 {
+        let _ = writeln!(
+            big_toml,
+            "[[events]]\nname_en = \"Event {i}\"\ndescription = \"Padding description for EPIPE test\"\ncategory = \"cultural\"\n[events.rule]\ntype = \"fixed_gregorian\"\nmonth = 12\nday = 10\n"
+        );
+    }
+    std::fs::write(events_dir.join("big.toml"), big_toml).unwrap();
+
+    let mut child = bin()
+        .env("XDG_CONFIG_HOME", &dir)
+        .args(["events", "--days", "30", "--from", "2026-12-01"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    // Read just 16 bytes then drop stdout to trigger EPIPE on the child's stdout writes
+    if let Some(mut stdout) = child.stdout.take() {
+        let mut buf = [0u8; 16];
+        let _ = stdout.read(&mut buf);
+    }
+
+    let status = child.wait().unwrap();
+    let mut err_buf = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut err_buf);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        status.success(),
+        "expected clean exit on EPIPE, got {:?}, stderr: {}",
+        status.code(),
+        err_buf
+    );
+    assert!(!err_buf.contains("panicked"), "unexpected panic: {err_buf}");
+}

@@ -1,6 +1,6 @@
 # Implementation Plan: Security Hardening & Bug Fixes
 
-**Branch**: `014-security-bug-fixes` | **Date**: 2026-12-09 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/spec.md)  
+**Branch**: `014-security-bug-fixes` | **Date**: 2026-12-09 | **Spec**: [spec.md](specs/014-security-bug-fixes/spec.md)  
 **Input**: Feature specification from `/specs/014-security-bug-fixes/spec.md`
 
 ## Summary

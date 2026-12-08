@@ -1,6 +1,6 @@
 # Implementation Plan: Compact and Full-Screen Display Modes
 
-**Branch**: `007-compact-fullscreen-modes` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/007-compact-fullscreen-modes/spec.md)
+**Branch**: `007-compact-fullscreen-modes` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/007-compact-fullscreen-modes/spec.md)
 
 **Input**: Feature specification from `/specs/007-compact-fullscreen-modes/spec.md`
 

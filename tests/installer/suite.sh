@@ -533,4 +533,30 @@ if env -i PATH="${MOCK_BIN}:${PATH}" HOME="${sb}/home" YC_BASE_URL="file:///etc/
 fi
 pass "25. Rejects malformed --version, unsafe XDG_BIN_HOME, and file:// YC_BASE_URL"
 
-echo "All 25 installer scenarios passed!"
+# 26. INS-01: --uninstall must not glob-expand or delete files outside install dirs
+sb=$(new_sandbox "uninstall-glob")
+mkdir -p "${sb}/home/.local/share/yalda-calendar" "${sb}/victims"
+touch "${sb}/victims/keep1.txt" "${sb}/victims/keep2.txt" "${sb}/outside.txt"
+printf "VERSION\tv1.1.0\nCREATED_FILE\t%s/victims/*\nCREATED_FILE\t%s/outside.txt\n" "${sb}" "${sb}" > "${sb}/home/.local/share/yalda-calendar/install-manifest.tsv"
+run_inst "${sb}" --uninstall --yes >/dev/null 2>&1
+[ -f "${sb}/victims/keep1.txt" ] || fail "26a. Wildcard manifest entry deleted keep1.txt"
+[ -f "${sb}/victims/keep2.txt" ] || fail "26b. Wildcard manifest entry deleted keep2.txt"
+[ -f "${sb}/outside.txt" ] || fail "26c. Out-of-scope manifest entry deleted outside.txt"
+pass "26. --uninstall blocks wildcard and out-of-scope manifest paths"
+
+# 27. INS-02: YC_BASE_URL=http://... must be rejected (strict HTTPS-only)
+sb=$(new_sandbox "http-reject")
+if env -i PATH="${MOCK_BIN}:${PATH}" HOME="${sb}/home" YC_BASE_URL="http://example.com" sh "${INSTALL_SCRIPT}" --dry-run >/dev/null 2>&1; then
+    fail "27. http:// YC_BASE_URL should have been rejected"
+fi
+pass "27. Rejects http:// YC_BASE_URL"
+
+# 28. INS-03: XDG_BIN_HOME containing single quote or glob chars must be rejected
+sb=$(new_sandbox "unsafe-quote-bin")
+printf '# sec\n' > "${sb}/home/.bashrc"
+if env -i PATH="${MOCK_BIN}:${PATH}" HOME="${sb}/home" XDG_BIN_HOME="/tmp/o'reilly/bin" YC_FIXTURES="${FIXTURES}" sh "${INSTALL_SCRIPT}" --yes --shell bash >/dev/null 2>&1; then
+    fail "28. Single-quote XDG_BIN_HOME should have been rejected"
+fi
+pass "28. Rejects single-quote XDG_BIN_HOME"
+
+echo "All 28 installer scenarios passed!"

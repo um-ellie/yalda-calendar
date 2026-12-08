@@ -1,6 +1,6 @@
 # Implementation Plan: Non-Interactive CLI One-Shot Mode
 
-**Branch**: `006-cli-oneshot-mode` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/006-cli-oneshot-mode/spec.md)
+**Branch**: `006-cli-oneshot-mode` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/006-cli-oneshot-mode/spec.md)
 
 **Input**: Feature specification from `/specs/006-cli-oneshot-mode/spec.md`
 

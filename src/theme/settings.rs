@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -10,6 +11,25 @@ use super::color::parse_color;
 use super::palette::theme_by_id;
 use super::{ColorCapability, ResolvedTheme, Theme, ThemeId};
 use crate::calendar::{CalendarMode, WeekStart};
+use crate::events::loader::sanitize_terminal_text;
+
+/// Maximum permitted byte size for `settings.toml` (1 MiB).
+pub const MAX_SETTINGS_FILE_BYTES: u64 = 1_048_576;
+
+fn read_bounded_toml(path: &Path) -> Result<String, std::io::Error> {
+    let file = fs::File::open(path)?;
+    let mut buf = Vec::new();
+    file.take(MAX_SETTINGS_FILE_BYTES + 1)
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > MAX_SETTINGS_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "file exceeds 1 MiB size limit",
+        ));
+    }
+    String::from_utf8(buf)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))
+}
 
 /// Active execution mode for the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -87,15 +107,16 @@ impl AppSettings {
     #[must_use]
     pub fn load_from_path(path: &Path, cap: ColorCapability) -> Self {
         let path_label = path.display().to_string();
-        let content = match fs::read_to_string(path) {
+        let content = match read_bounded_toml(path) {
             Ok(c) => c,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 return Self::defaults(cap);
             }
             Err(err) => {
                 let mut out = Self::defaults(cap);
-                out.warnings
-                    .push(format!("Could not read {path_label}: {err}"));
+                out.warnings.push(sanitize_terminal_text(&format!(
+                    "Could not read {path_label}: {err}"
+                )));
                 return out;
             }
         };
@@ -109,9 +130,9 @@ impl AppSettings {
         let table: toml::Table = match toml::from_str(toml_str) {
             Ok(t) => t,
             Err(err) => {
-                settings.warnings.push(format!(
+                settings.warnings.push(sanitize_terminal_text(&format!(
                     "{path_label}: invalid TOML ({err}); using defaults"
-                ));
+                )));
                 return settings;
             }
         };
@@ -230,6 +251,9 @@ impl AppSettings {
             }
         }
         settings.resolved_theme = ResolvedTheme::from_theme(&theme, cap);
+        for w in &mut settings.warnings {
+            *w = sanitize_terminal_text(w);
+        }
         settings
     }
 }
@@ -292,7 +316,7 @@ impl ThemeSettings {
     /// Loads `settings.toml` from an explicit `path` and resolves it for `cap`.
     #[must_use]
     pub fn load_from_path(path: &Path, cap: ColorCapability) -> ThemeLoadReport {
-        let content = match fs::read_to_string(path) {
+        let content = match read_bounded_toml(path) {
             Ok(c) => c,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                 return ThemeLoadReport {
@@ -303,7 +327,10 @@ impl ThemeSettings {
             Err(err) => {
                 return ThemeLoadReport {
                     resolved: ResolvedTheme::from_theme(&theme_by_id(ThemeId::PastelBloom), cap),
-                    warnings: vec![format!("Could not read {}: {err}", path.display())],
+                    warnings: vec![sanitize_terminal_text(&format!(
+                        "Could not read {}: {err}",
+                        path.display()
+                    ))],
                 };
             }
         };
@@ -318,7 +345,9 @@ impl ThemeSettings {
         let parsed: Self = match toml::from_str(toml_str) {
             Ok(s) => s,
             Err(err) => {
-                warnings.push(format!("Invalid settings.toml: {err}"));
+                warnings.push(sanitize_terminal_text(&format!(
+                    "Invalid settings.toml: {err}"
+                )));
                 return ThemeLoadReport {
                     resolved: ResolvedTheme::from_theme(&theme_by_id(ThemeId::PastelBloom), cap),
                     warnings,
@@ -472,5 +501,59 @@ mod tests {
         assert_eq!(s.warnings.len(), 2);
         assert!(s.warnings[0].contains("/tmp/settings.toml"));
         assert!(s.warnings[1].contains("/tmp/settings.toml"));
+    }
+
+    #[test]
+    fn settings_warnings_strip_escape_sequences_and_bidi_overrides() {
+        let toml = "theme = \"bad\x1b[31mRED\x1b[0m\u{202E}rtl\"\n\
+                    \"bad\x1b]0;title\x07key\" = 1\n";
+        let s = AppSettings::from_toml_str_with_path(
+            toml,
+            "/tmp/\x1b[31mevil\x1b[0m/settings.toml",
+            ColorCapability::Truecolor,
+        );
+        assert!(!s.warnings.is_empty());
+        for w in &s.warnings {
+            assert!(!w.contains('\x1b'), "warning contained ESC: {w:?}");
+            assert!(!w.contains('\x07'), "warning contained BEL: {w:?}");
+            assert!(!w.contains('\u{202E}'), "warning contained RLO: {w:?}");
+        }
+    }
+
+    #[test]
+    fn oversized_settings_file_returns_friendly_warning() {
+        let dir = std::env::temp_dir().join(format!("yc-big-settings-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("settings.toml");
+        let big = "# ".repeat(600_000);
+        std::fs::write(&path, big).unwrap();
+
+        let s = AppSettings::load_from_path(&path, ColorCapability::Monochrome);
+        assert!(s.warnings.iter().any(|w| w.contains("1 MiB")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn property_from_toml_str_never_panics_or_emits_control_chars() {
+        let mut seed: u64 = 0x5EED_C0DE_1234_5678;
+        let alphabet = b"abcdefghijklmnopqrstuvwxyz_= \"#\n\r\t\x1b[0m{}[]0123456789";
+        for _ in 0..1000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let len = (seed as usize) % 96;
+            let mut s = String::with_capacity(len);
+            let mut x = seed;
+            for _ in 0..len {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let ch = alphabet[(x >> 32) as usize % alphabet.len()] as char;
+                s.push(ch);
+            }
+            let report =
+                AppSettings::from_toml_str_with_path(&s, "prop.toml", ColorCapability::Monochrome);
+            for w in &report.warnings {
+                assert!(!w.contains('\x1b'));
+            }
+        }
     }
 }

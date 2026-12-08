@@ -215,3 +215,71 @@ day = 1
     assert!(!ev.description.contains('\x07'));
     assert!(!ev.description.contains('\r'));
 }
+
+#[test]
+fn loader_warnings_strip_escape_sequences_and_bidi_overrides() {
+    let mut report = EventLoadReport::default();
+    loader::parse_toml_into_report(
+        "bad\x1b[31mfile\x1b]0;title\x07\u{202E}.toml",
+        "not = valid = toml [",
+        &mut report,
+    );
+    assert_eq!(report.warnings.len(), 1);
+    let w = &report.warnings[0];
+    assert!(!w.contains('\x1b'));
+    assert!(!w.contains('\x07'));
+    assert!(!w.contains('\u{202E}'));
+}
+
+#[test]
+fn oversized_event_file_and_dangling_symlink_are_handled_safely() {
+    let dir = std::env::temp_dir().join(format!("yc-events-sec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Oversized file (> 1 MiB)
+    let big_path = dir.join("big.toml");
+    let big = "# ".repeat(600_000);
+    std::fs::write(&big_path, big).unwrap();
+    let report = loader::load_events_from_dir(&dir);
+    assert!(report.warnings.iter().any(|w| w.contains("1 MiB")));
+
+    // Dangling symlink at jalali.toml must not be followed or overwritten
+    #[cfg(unix)]
+    {
+        let target = dir.join("never_create.txt");
+        let link = dir.join("jalali.toml");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        loader::seed_default_events_dir(&dir).unwrap();
+        assert!(!target.exists(), "dangling symlink target should not exist");
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn property_parse_toml_into_report_never_panics_or_emits_esc() {
+    let mut seed: u64 = 0xCAFE_BABE_9876_5432;
+    let alphabet = b"[[events]]\nname_en=\"a\"\ndescription=\"b\"\ncategory=\"x\"\x1b\r\t";
+    for _ in 0..1000 {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        let len = (seed as usize) % 96;
+        let mut s = String::with_capacity(len);
+        let mut x = seed;
+        for _ in 0..len {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            s.push(alphabet[(x >> 32) as usize % alphabet.len()] as char);
+        }
+        let mut report = EventLoadReport::default();
+        loader::parse_toml_into_report("fuzz\x1b.toml", &s, &mut report);
+        for w in &report.warnings {
+            assert!(!w.contains('\x1b'));
+        }
+    }
+}

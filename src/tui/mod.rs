@@ -4,7 +4,11 @@ pub mod inline;
 pub mod render;
 pub mod state;
 
-use std::io::{self, Stdout};
+use std::io::{self, IsTerminal, Stdout};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::Duration;
 
 use crossterm::{
@@ -100,9 +104,28 @@ pub fn run() -> io::Result<()> {
     }
     let theme = app_settings.resolved_theme.clone();
 
+    if !io::stdout().is_terminal() || !io::stdin().is_terminal() {
+        let out = crate::cli::compact::render_compact(&crate::cli::CompactOptions::default())
+            .map_err(io::Error::other)?;
+        crate::write_stdout_line(&out)?;
+        return Ok(());
+    }
+
+    let term_flag = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
+    {
+        let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&term_flag));
+        let _ = signal_hook::flag::register(signal_hook::consts::SIGHUP, Arc::clone(&term_flag));
+    }
+
     let mut guard = TerminalGuard::new()?;
 
-    while !app_state.should_quit {
+    while !app_state.should_quit && !term_flag.load(Ordering::Relaxed) {
+        if let Ok(fresh_today) = today() {
+            if fresh_today != app_state.today {
+                app_state.today = fresh_today;
+            }
+        }
         if let Ok((w, _)) = crossterm::terminal::size() {
             let cols = year_columns_for_width(w);
             if cols > 0 {
@@ -179,7 +202,7 @@ pub fn run() -> io::Result<()> {
     if fallback {
         let out = crate::cli::compact::render_compact(&crate::cli::CompactOptions::default())
             .map_err(io::Error::other)?;
-        println!("{out}");
+        crate::write_stdout_line(&out)?;
     }
 
     Ok(())

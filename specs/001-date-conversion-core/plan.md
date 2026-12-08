@@ -1,6 +1,6 @@
 # Implementation Plan: Dual-Calendar Date Conversion Core
 
-**Branch**: `001-date-conversion-core` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/001-date-conversion-core/spec.md)
+**Branch**: `001-date-conversion-core` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/001-date-conversion-core/spec.md)
 
 **Input**: Feature specification from `/specs/001-date-conversion-core/spec.md`
 

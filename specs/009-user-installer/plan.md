@@ -1,6 +1,6 @@
 # Implementation Plan: Per-User Installer for Yalda Calendar
 
-**Branch**: `009-user-installer` | **Date**: 2026-12-08 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/009-user-installer/spec.md)
+**Branch**: `009-user-installer` | **Date**: 2026-12-08 | **Spec**: [spec.md](specs/009-user-installer/spec.md)
 
 **Input**: Feature specification from `/specs/009-user-installer/spec.md`
 

@@ -6,7 +6,7 @@ description: "Task list for Automated GitHub Releases for Yalda Calendar"
 # Tasks: Automated GitHub Releases for Yalda Calendar
 
 **Input**: Design documents from `/specs/008-automated-github-releases/`  
-**Prerequisites**: [plan.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/plan.md), [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/spec.md), [research.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/research.md), [data-model.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/data-model.md), [release-workflow-contract.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/contracts/release-workflow-contract.md), [quickstart.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/quickstart.md)
+**Prerequisites**: [plan.md](specs/008-automated-github-releases/plan.md), [spec.md](specs/008-automated-github-releases/spec.md), [research.md](specs/008-automated-github-releases/research.md), [data-model.md](specs/008-automated-github-releases/data-model.md), [release-workflow-contract.md](specs/008-automated-github-releases/contracts/release-workflow-contract.md), [quickstart.md](specs/008-automated-github-releases/quickstart.md)
 
 **Tests**: No separate test suite is requested for the CI workflow; validation is performed via Cargo quality gates (`fmt`, `clippy`, `test`), archive content checks, checksum verification, and `quickstart.md` dry-run checks.
 

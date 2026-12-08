@@ -1,6 +1,6 @@
 # Implementation Plan: Concise CLI Help & Man Pages
 
-**Branch**: `012-cli-help-manpages` | **Date**: 2026-12-08 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/012-cli-help-manpages/spec.md)
+**Branch**: `012-cli-help-manpages` | **Date**: 2026-12-08 | **Spec**: [spec.md](specs/012-cli-help-manpages/spec.md)
 
 **Input**: Feature specification from `specs/012-cli-help-manpages/spec.md`
 

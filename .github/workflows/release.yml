@@ -43,12 +43,12 @@ jobs:
           fi
           echo "Verified tag '${TAG}' matches Cargo.toml version '${CARGO_VERSION}'"
 
-      - name: Setup stable Rust toolchain
+      - name: Setup pinned Rust toolchain
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install stable --component rustfmt,clippy --no-self-update
-          rustup default stable
+          rustup toolchain install 1.100.1 --component rustfmt,clippy --no-self-update
+          rustup default 1.100.1
           rustc --version
           cargo --version
 
@@ -90,12 +90,12 @@ jobs:
       - name: Checkout tagged source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup stable Rust toolchain
+      - name: Setup pinned Rust toolchain
         shell: bash
         run: |
           set -euo pipefail
-          rustup toolchain install stable --target "${TARGET}" --no-self-update
-          rustup default stable
+          rustup toolchain install 1.100.1 --target "${TARGET}" --no-self-update
+          rustup default 1.100.1
           rustc --version
           cargo --version
 
@@ -138,7 +138,8 @@ jobs:
           Documentation: https://github.com/${GITHUB_REPOSITORY}#readme
           EOF
 
-          tar -czf "${DIST_DIR}/${ARCHIVE}" -C "${STAGE_DIR}" .
+          SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || echo 0)}"
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner -czf "${DIST_DIR}/${ARCHIVE}" -C "${STAGE_DIR}" .
 
           ARCHIVE_LIST="$(tar -tzf "${DIST_DIR}/${ARCHIVE}")"
           echo "${ARCHIVE_LIST}"
@@ -177,19 +178,30 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Generate and verify SHA256SUMS
+      - name: Stage install.sh and generate SHA256SUMS
         shell: bash
         working-directory: dist
         run: |
           set -euo pipefail
-          sha256sum yalda-calendar-*.tar.gz > SHA256SUMS
+          cp ../install.sh ./install.sh
+          chmod +x ./install.sh
+          sha256sum yalda-calendar-*.tar.gz install.sh > SHA256SUMS
           cat SHA256SUMS
           sha256sum -c SHA256SUMS
 
       - name: Generate build provenance attestations
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/yalda-calendar-*.tar.gz
+          subject-path: |
+            dist/yalda-calendar-*.tar.gz
+            dist/install.sh
+
+      - name: Upload staged release bundle for smoke-test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: dist/
+          if-no-files-found: error
 
       - name: Publish GitHub Release
         env:
@@ -237,38 +249,65 @@ jobs:
           } > "${NOTES_FILE}"
 
           gh release create "${TAG}" \
+            --draft \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${TAG}" \
             --notes-file "${NOTES_FILE}" \
             dist/yalda-calendar-*.tar.gz \
             dist/SHA256SUMS \
-            install.sh
+            dist/install.sh
 
   smoke-test:
-    name: Smoke-Test Published Release
+    name: Smoke-Test Draft Release Artifacts
     needs: [release]
     runs-on: ubuntu-22.04
     permissions: {}
     steps:
-      - name: Install and verify published release in clean container
+      - name: Download staged release bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: dist
+
+      - name: Verify staged release artifacts in clean container
         shell: bash
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           EXPECTED_VER="${TAG#v}"
-          INSTALL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/install.sh"
 
           docker run --rm --user 1000:1000 \
+            -v "${PWD}/dist:/dist:ro" \
             -e TAG="${TAG}" \
             -e EXPECTED_VER="${EXPECTED_VER}" \
-            -e INSTALL_URL="${INSTALL_URL}" \
             fedora:40 sh -eu -c '
               TMP_HOME=$(mktemp -d /tmp/yc-smoke.XXXXXX)
               trap "rm -rf \"${TMP_HOME}\"" EXIT
               export HOME="${TMP_HOME}"
               export USER="smoke"
-              curl -fsSL "${INSTALL_URL}" | sh -s -- --yes
+              cd /dist
+              sha256sum -c SHA256SUMS
+              ARCHIVE="yalda-calendar-${TAG}-x86_64-unknown-linux-musl.tar.gz"
+              mkdir -p "${HOME}/.local/bin"
+              tar -xzf "${ARCHIVE}" -C "${HOME}/.local/bin" yalda-calendar ycal
               ACTUAL_OUT=$("${HOME}/.local/bin/ycal" --version)
               echo "ycal --version -> ${ACTUAL_OUT}"
               echo "${ACTUAL_OUT}" | grep -Fq "${EXPECTED_VER}"
             '
+
+  publish:
+    name: Publish Verified Release
+    needs: [smoke-test]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Undraft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft=false

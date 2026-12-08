@@ -1,6 +1,6 @@
 # Implementation Plan: Verified Multi-Architecture Release Pipeline
 
-**Branch**: `010-verified-release-pipeline` | **Date**: 2026-12-08 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/010-verified-release-pipeline/spec.md)
+**Branch**: `010-verified-release-pipeline` | **Date**: 2026-12-08 | **Spec**: [spec.md](specs/010-verified-release-pipeline/spec.md)
 
 **Input**: Feature specification from `/specs/010-verified-release-pipeline/spec.md`
 

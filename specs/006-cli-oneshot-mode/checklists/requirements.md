@@ -2,7 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-07
-**Feature**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/006-cli-oneshot-mode/spec.md)
+**Feature**: [spec.md](specs/006-cli-oneshot-mode/spec.md)
 
 ## Content Quality
 

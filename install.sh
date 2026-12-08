@@ -64,6 +64,7 @@ yc_run_rollback() {
     YC_OLD_IFS=$IFS
     IFS='
 '
+    set -f
     for YC_LINE in ${YC_REV_LINES}; do
         YC_KIND=$(printf '%s' "${YC_LINE}" | awk -F '\t' '{print $1}')
         YC_ARG1=$(printf '%s' "${YC_LINE}" | awk -F '\t' '{print $2}')
@@ -96,6 +97,7 @@ yc_run_rollback() {
                 ;;
         esac
     done
+    set +f
     IFS=$YC_OLD_IFS
     if [ "${YC_REVERTED}" -eq 0 ]; then
         yc_note "No files had been changed before the error."
@@ -290,9 +292,6 @@ yc_require_https_url() {
             return 0
             ;;
         http://*)
-            if [ -n "${YC_BASE_URL:-}" ]; then
-                return 0
-            fi
             yc_fail "Refusing non-HTTPS URL: $1"
             ;;
         *)
@@ -314,7 +313,7 @@ yc_validate_version_tag() {
 
 yc_validate_safe_path_for_shell() {
     case "$1" in
-        *'"'*|*'$'*|*'`'*|*\\*)
+        *'"'*|*"'"*|*'$'*|*'`'*|*\\*|*'*'*|*'?'*|*'['*|*']'*|*':'*)
             yc_fail "Refusing to write unsafe path '$1' into shell startup file."
             ;;
     esac
@@ -329,17 +328,9 @@ yc_resolve_latest_tag() {
     yc_require_https_url "${YC_LATEST_URL}"
 
     if [ "${YC_DL}" = "curl" ]; then
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            YC_FINAL_URL=$(curl --proto '=http,https' -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
-        else
-            YC_FINAL_URL=$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
-        fi
+        YC_FINAL_URL=$(curl --proto '=https' --tlsv1.2 -fsSL -o /dev/null -w '%{url_effective}' "${YC_LATEST_URL}") || yc_fail "Could not reach ${YC_LATEST_URL}."
     else
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            YC_WGET_HDR=$(wget --server-response --max-redirect=5 -qO /dev/null "${YC_LATEST_URL}" 2>&1 || true)
-        else
-            YC_WGET_HDR=$(wget --https-only --secure-protocol=TLSv1_2 --server-response --max-redirect=5 -qO /dev/null "${YC_LATEST_URL}" 2>&1 || true)
-        fi
+        YC_WGET_HDR=$(wget --https-only --secure-protocol=TLSv1_2 --server-response --max-redirect=5 -qO /dev/null "${YC_LATEST_URL}" 2>&1 || true)
         YC_FINAL_URL=$(printf '%s\n' "${YC_WGET_HDR}" | awk 'tolower($1)=="location:" {url=$2} END {gsub(/\r/,"",url); print url}')
         if [ -z "${YC_FINAL_URL}" ]; then
             YC_FINAL_URL=$(printf '%s\n' "${YC_WGET_HDR}" | awk '/^Location:/ {url=$2} END {gsub(/\r/,"",url); print url}')
@@ -355,34 +346,18 @@ yc_resolve_latest_tag() {
 yc_http_get_stdout() {
     yc_require_https_url "$1"
     if [ "${YC_DL}" = "curl" ]; then
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            curl --proto '=http,https' -fsSL "$1"
-        else
-            curl --proto '=https' --tlsv1.2 -fsSL "$1"
-        fi
+        curl --proto '=https' --tlsv1.2 -fsSL "$1"
     else
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            wget -qO- "$1"
-        else
-            wget --https-only --secure-protocol=TLSv1_2 -qO- "$1"
-        fi
+        wget --https-only --secure-protocol=TLSv1_2 -qO- "$1"
     fi
 }
 
 yc_http_download_file() {
     yc_require_https_url "$1"
     if [ "${YC_DL}" = "curl" ]; then
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            curl --proto '=http,https' -fsSL -o "$2" "$1"
-        else
-            curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
-        fi
+        curl --proto '=https' --tlsv1.2 -fsSL -o "$2" "$1"
     else
-        if [ -n "${YC_BASE_URL:-}" ]; then
-            wget -qO "$2" "$1"
-        else
-            wget --https-only --secure-protocol=TLSv1_2 -qO "$2" "$1"
-        fi
+        wget --https-only --secure-protocol=TLSv1_2 -qO "$2" "$1"
     fi
 }
 
@@ -1007,7 +982,7 @@ yc_atomic_install_binary() {
 yc_write_manifest() {
     mkdir -p "${YC_MANIFEST_DIR}" || yc_fail "Could not create manifest directory ${YC_MANIFEST_DIR}."
     YC_NOW_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    YC_TMP_MANIFEST="${YC_TMP_DIR}/install-manifest.tsv"
+    YC_TMP_MANIFEST=$(mktemp "${YC_MANIFEST_DIR}/install-manifest.tsv.XXXXXX") || yc_fail "Could not create temporary manifest."
 
     {
         if [ "${YC_SETUP_PATH_ONLY}" -eq 1 ] && [ -f "${YC_MANIFEST_FILE}" ]; then
@@ -1040,7 +1015,7 @@ yc_write_manifest() {
     if [ -d "${YC_MANIFEST_FILE}" ]; then
         yc_fail "Manifest path ${YC_MANIFEST_FILE} is a directory; cannot save install manifest."
     fi
-    mv "${YC_TMP_MANIFEST}" "${YC_MANIFEST_FILE}" || yc_fail "Could not save install manifest at ${YC_MANIFEST_FILE}."
+    mv "${YC_TMP_MANIFEST}" "${YC_MANIFEST_FILE}" || { rm -f "${YC_TMP_MANIFEST}"; yc_fail "Could not save install manifest at ${YC_MANIFEST_FILE}."; }
 }
 
 yc_print_manual_path_steps() {
@@ -1185,16 +1160,66 @@ yc_strip_path_block() {
     yc_ok "Removed Yalda Calendar PATH block from ${YC_ST_TARGET}"
 }
 
+yc_is_safe_manifest_path() {
+    case "$1" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        *'*'*|*'?'*|*'['*|*']'*|*'..'*|*"'"*|*'"'*|*'$'*|*'`'*|*\\*)
+            return 1
+            ;;
+    esac
+    return 0
+}
+
+yc_validate_manifest_file_path() {
+    yc_is_safe_manifest_path "$1" || return 1
+    case "$1" in
+        "${YC_BIN_DIR}/yalda-calendar"|"${YC_BIN_DIR}/ycal"|\
+        "${YC_MAN_DIR}/ycal.1"|"${YC_MAN_DIR}/yalda-calendar.1"|\
+        "${YC_CONFIG_HOME}/fish/conf.d/yalda-calendar.fish")
+            return 0
+            ;;
+    esac
+    if [ -n "${YC_MANIFEST_BIN_DIR:-}" ] && yc_is_safe_manifest_path "${YC_MANIFEST_BIN_DIR}"; then
+        case "$1" in
+            "${YC_MANIFEST_BIN_DIR}/yalda-calendar"|"${YC_MANIFEST_BIN_DIR}/ycal")
+                return 0
+                ;;
+        esac
+    fi
+    return 1
+}
+
+yc_validate_manifest_shell_path() {
+    yc_is_safe_manifest_path "$1" || return 1
+    case "$1" in
+        "${HOME}/.bashrc"|"${HOME}/.bash_profile"|\
+        "${ZDOTDIR:-${HOME}}/.zshrc"|"${HOME}/.profile"|\
+        "${YC_CONFIG_HOME}/fish/conf.d/yalda-calendar.fish")
+            return 0
+            ;;
+    esac
+    return 1
+}
+
 yc_cmd_uninstall() {
     YC_TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/yalda-uninstall.XXXXXX") || yc_fail "Could not create temporary directory."
 
     if [ -f "${YC_MANIFEST_FILE}" ]; then
         yc_info "Uninstalling Yalda Calendar using manifest ${YC_MANIFEST_FILE}..."
+        YC_MANIFEST_BIN_DIR=$(awk -F '\t' '$1 == "BIN_DIR" {print $2; exit 0}' "${YC_MANIFEST_FILE}")
         YC_FILES=$(awk -F '\t' '$1 == "CREATED_FILE" {print $2}' "${YC_MANIFEST_FILE}")
         YC_OLD_IFS=$IFS
         IFS='
 '
+        set -f
         for YC_F in ${YC_FILES}; do
+            if ! yc_validate_manifest_file_path "${YC_F}"; then
+                yc_warn "Skipping unsafe manifest file entry: ${YC_F}"
+                continue
+            fi
             if [ -e "${YC_F}" ] || [ -L "${YC_F}" ]; then
                 rm -f "${YC_F}" || yc_fail "Could not remove ${YC_F}."
                 yc_ok "Removed ${YC_F}"
@@ -1203,8 +1228,13 @@ yc_cmd_uninstall() {
 
         YC_SHELLS=$(awk -F '\t' '$1 == "EDITED_SHELL" {print $2}' "${YC_MANIFEST_FILE}")
         for YC_S in ${YC_SHELLS}; do
+            if ! yc_validate_manifest_shell_path "${YC_S}"; then
+                yc_warn "Skipping unsafe manifest shell entry: ${YC_S}"
+                continue
+            fi
             yc_strip_path_block "${YC_S}"
         done
+        set +f
         IFS=$YC_OLD_IFS
 
         rm -f "${YC_MANIFEST_FILE}" || yc_fail "Could not remove manifest ${YC_MANIFEST_FILE}."
@@ -1355,8 +1385,6 @@ yc_cmd_install() {
     YC_MAN_SRC_DIR=""
     if [ -f "${YC_EXTRACT_DIR}/man/ycal.1" ] && [ -f "${YC_EXTRACT_DIR}/man/yalda-calendar.1" ]; then
         YC_MAN_SRC_DIR="${YC_EXTRACT_DIR}/man"
-    elif [ -f "./man/ycal.1" ] && [ -f "./man/yalda-calendar.1" ]; then
-        YC_MAN_SRC_DIR="./man"
     fi
 
     if [ -n "${YC_MAN_SRC_DIR}" ]; then
@@ -1404,8 +1432,13 @@ yc_cmd_setup_path() {
     fi
 
     YC_TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/yalda-setup-path.XXXXXX") || yc_fail "Could not create temporary directory."
+    YC_ROLLBACK_FILE="${YC_TMP_DIR}/rollback.tsv"
+    YC_ROLLBACK_ARMED=1
+    trap 'yc_on_signal' INT TERM
     yc_run_path_step
     yc_write_manifest
+    YC_ROLLBACK_ARMED=0
+    trap - INT TERM
     yc_print_summary
     yc_cleanup_tmp
 }

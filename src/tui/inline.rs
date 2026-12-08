@@ -1,6 +1,10 @@
 //! Compact inline interactive mode (`-i` / `--inline`) in normal terminal flow.
 
 use std::io::{self, IsTerminal, Write};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::Duration;
 
 use crossterm::{
@@ -146,19 +150,12 @@ impl Drop for InlineRawGuard {
 ///
 /// Returns an [`io::Error`] if date/rendering fails or terminal I/O errors occur.
 pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
-    let is_tty = io::stdout().is_terminal();
+    let is_tty = io::stdout().is_terminal() && io::stdin().is_terminal();
     if !is_tty {
         let out = render_compact(opts).map_err(io::Error::other)?;
-        println!("{out}");
+        crate::write_stdout_line(&out)?;
         return Ok(());
     }
-
-    crate::tui::install_panic_hook();
-    let Ok(guard) = InlineRawGuard::enter() else {
-        let out = render_compact(opts).map_err(io::Error::other)?;
-        println!("{out}");
-        return Ok(());
-    };
 
     let cap = ColorCapability::detect_from_env();
     let settings = AppSettings::load_default(cap);
@@ -169,6 +166,20 @@ pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
     let (events, event_warnings) = EventStore::load_default();
     for w in &event_warnings {
         eprintln!("{w}");
+    }
+
+    crate::tui::install_panic_hook();
+    let Ok(guard) = InlineRawGuard::enter() else {
+        let out = render_compact(opts).map_err(io::Error::other)?;
+        crate::write_stdout_line(&out)?;
+        return Ok(());
+    };
+
+    let term_flag = Arc::new(AtomicBool::new(false));
+    #[cfg(unix)]
+    {
+        let _ = signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&term_flag));
+        let _ = signal_hook::flag::register(signal_hook::consts::SIGHUP, Arc::clone(&term_flag));
     }
     let primary = opts
         .primary_calendar
@@ -193,14 +204,19 @@ pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
     let mut prev_lines: u16 = 0;
     let mut stdout = io::stdout();
 
-    while !state.should_quit {
+    while !state.should_quit && !term_flag.load(Ordering::Relaxed) {
+        if let Ok(fresh_today) = today() {
+            if fresh_today != state.today {
+                state.today = fresh_today;
+            }
+        }
         let width = resolve_output_width(opts.width_override, true);
         let mut frame_opts = opts.clone();
         frame_opts.primary_calendar = Some(state.primary);
         frame_opts.target_tokens = vec![state.target_token()];
 
         let rendered =
-            render_compact_with(&frame_opts, &settings, local_today, &events, width, true)
+            render_compact_with(&frame_opts, &settings, state.today, &events, width, true)
                 .map_err(io::Error::other)?;
         let footer = "[←/→/h/l/n/p] month  [↑/↓/j/k] year  [t] today  [q/Esc] quit";
         let frame_str = format!("{rendered}\n{footer}");
@@ -232,9 +248,9 @@ pub fn run_inline(opts: &CompactOptions) -> io::Result<()> {
     let mut final_opts = opts.clone();
     final_opts.primary_calendar = Some(state.primary);
     final_opts.target_tokens = vec![state.target_token()];
-    let final_out = render_compact_with(&final_opts, &settings, local_today, &events, width, true)
+    let final_out = render_compact_with(&final_opts, &settings, state.today, &events, width, true)
         .map_err(io::Error::other)?;
-    println!("{final_out}");
+    crate::write_stdout_line(&final_out)?;
 
     Ok(())
 }

@@ -1,6 +1,6 @@
 # Implementation Plan: Cultural & Holiday Calendar Events
 
-**Branch**: `003-calendar-events` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/003-calendar-events/spec.md)
+**Branch**: `003-calendar-events` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/003-calendar-events/spec.md)
 
 **Input**: Feature specification from `/specs/003-calendar-events/spec.md`
 

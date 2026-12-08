@@ -6,7 +6,7 @@ description: "Task list for Security Hardening & Bug Fixes"
 # Tasks: Security Hardening & Bug Fixes
 
 **Input**: Design documents from `/specs/014-security-bug-fixes/`  
-**Prerequisites**: [plan.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/plan.md), [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/spec.md), [research.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/research.md), [data-model.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/data-model.md), [contracts/security-and-bug-remediation.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/014-security-bug-fixes/contracts/security-and-bug-remediation.md)
+**Prerequisites**: [plan.md](specs/014-security-bug-fixes/plan.md), [spec.md](specs/014-security-bug-fixes/spec.md), [research.md](specs/014-security-bug-fixes/research.md), [data-model.md](specs/014-security-bug-fixes/data-model.md), [contracts/security-and-bug-remediation.md](specs/014-security-bug-fixes/contracts/security-and-bug-remediation.md)
 
 **Organization**: Tasks are grouped by user story to enable independent implementation and testing of each story.
 

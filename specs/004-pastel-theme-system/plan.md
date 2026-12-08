@@ -1,6 +1,6 @@
 # Implementation Plan: Pastel Theme System & Signature Visual Design
 
-**Branch**: `004-pastel-theme-system` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/004-pastel-theme-system/spec.md)
+**Branch**: `004-pastel-theme-system` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/004-pastel-theme-system/spec.md)
 
 **Input**: Feature specification from `/specs/004-pastel-theme-system/spec.md`
 

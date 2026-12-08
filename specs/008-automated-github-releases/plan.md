@@ -1,6 +1,6 @@
 # Implementation Plan: Automated GitHub Releases for Yalda Calendar
 
-**Branch**: `008-automated-github-releases` | **Date**: 2026-12-07 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/008-automated-github-releases/spec.md)
+**Branch**: `008-automated-github-releases` | **Date**: 2026-12-07 | **Spec**: [spec.md](specs/008-automated-github-releases/spec.md)
 
 **Input**: Feature specification from `/specs/008-automated-github-releases/spec.md`
 

@@ -1,6 +1,6 @@
 # Implementation Plan: Installer PATH Verification & Consent Flow
 
-**Branch**: `011-installer-path-verification` | **Date**: 2026-12-08 | **Spec**: [spec.md](file:///home/ellie/Documents/Projects/yalda-calendar/specs/011-installer-path-verification/spec.md)
+**Branch**: `011-installer-path-verification` | **Date**: 2026-12-08 | **Spec**: [spec.md](specs/011-installer-path-verification/spec.md)
 
 **Input**: Feature specification from `/specs/011-installer-path-verification/spec.md`
 

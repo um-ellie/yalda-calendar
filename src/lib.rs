@@ -10,12 +10,23 @@ pub mod events;
 pub mod theme;
 pub mod tui;
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
 use cli::{execute_command, parse_args, CliCommand, CompactOptions, DisplayMode};
 use theme::{AppSettings, ColorCapability};
+
+/// Writes `text` followed by a newline to stdout, treating `BrokenPipe` as a clean exit.
+pub(crate) fn write_stdout_line(text: &str) -> std::io::Result<()> {
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    match writeln!(handle, "{text}") {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(err),
+    }
+}
 
 /// Shared binary entry point for both `yalda-calendar` and `ycal`.
 pub fn run_app() -> ExitCode {
@@ -26,8 +37,9 @@ pub fn run_app() -> ExitCode {
         .and_then(|s| s.to_str())
         .unwrap_or("yalda-calendar");
     let args: Vec<String> = raw_args.collect();
-    let is_tty = std::io::stdout().is_terminal();
-    run_with_prog_name(prog_name, &args, is_tty)
+    let stdout_tty = std::io::stdout().is_terminal();
+    let stdin_tty = std::io::stdin().is_terminal();
+    run_with_prog_name(prog_name, &args, stdout_tty && stdin_tty)
 }
 
 fn resolve_default_mode(
@@ -66,9 +78,6 @@ fn run_with_prog_name(prog_name: &str, args: &[String], is_tty: bool) -> ExitCod
                 ColorCapability::Monochrome
             };
             let settings = AppSettings::load_default(cap);
-            for w in &settings.warnings {
-                eprintln!("{w}");
-            }
             match resolve_default_mode(prog_name, settings.default_mode, is_tty) {
                 DisplayMode::Compact => CliCommand::Compact(CompactOptions::default()),
                 DisplayMode::FullScreen => CliCommand::FullScreen,
@@ -99,7 +108,10 @@ fn run_with_prog_name(prog_name: &str, args: &[String], is_tty: bool) -> ExitCod
         }
         other => match execute_command(other) {
             Ok(output) => {
-                println!("{output}");
+                if let Err(err) = write_stdout_line(&output) {
+                    eprintln!("{prog_name}: {err}");
+                    return ExitCode::from(1);
+                }
                 ExitCode::SUCCESS
             }
             Err(err) => {
