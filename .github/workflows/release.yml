@@ -27,8 +27,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Error: Tag '${TAG}' does not match vMAJOR.MINOR.PATCH" >&2
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: Tag '${TAG}' does not match vMAJOR.MINOR.PATCH[-PRERELEASE]" >&2
             exit 1
           fi
           TAG_VERSION="${TAG#v}"
@@ -248,11 +248,18 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="${TAG}" --jq '.body' 2>/dev/null || true
           } > "${NOTES_FILE}"
 
+          RELEASE_ARGS=(
+            --draft
+            --repo "${GITHUB_REPOSITORY}"
+            --title "${TAG}"
+            --notes-file "${NOTES_FILE}"
+          )
+          if [[ "${TAG}" == *-* ]]; then
+            RELEASE_ARGS+=(--prerelease)
+          fi
+
           gh release create "${TAG}" \
-            --draft \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "${TAG}" \
-            --notes-file "${NOTES_FILE}" \
+            "${RELEASE_ARGS[@]}" \
             dist/yalda-calendar-*.tar.gz \
             dist/SHA256SUMS \
             dist/install.sh
