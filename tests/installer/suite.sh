@@ -507,7 +507,7 @@ printf '%s' "${out_man_dry}" | grep -Fq "${sb}/home/.local/share/man/man1/yalda-
 run_inst "${sb}" --no-modify-path --shell bash >/dev/null
 [ -f "${sb}/home/.local/share/man/man1/ycal.1" ] || fail "24. ycal.1 not installed"
 [ -f "${sb}/home/.local/share/man/man1/yalda-calendar.1" ] || fail "24. yalda-calendar.1 not installed"
-if command -v man >/dev/null 2>&1; then
+if command -v man >/dev/null 2>&1 && ! grep -q "unminimize" "$(command -v man)" 2>/dev/null; then
     man_ycal=$(MAN_DISABLE_SECCOMP=1 MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 man -M "${sb}/home/.local/share/man" ycal) || fail "24. man ycal exited non-zero"
     man_yc=$(MAN_DISABLE_SECCOMP=1 MANWIDTH=120 MANPAGER=cat PAGER=cat GROFF_NO_SGR=1 man -M "${sb}/home/.local/share/man" yalda-calendar) || fail "24. man yalda-calendar exited non-zero"
     [ -n "${man_ycal}" ] || fail "24. man ycal produced empty output"
