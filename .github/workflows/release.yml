@@ -193,9 +193,14 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            echo "Error: GitHub Release for tag '${TAG}' already exists" >&2
-            exit 1
+          if RELEASE_IS_DRAFT=$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [ "${RELEASE_IS_DRAFT}" = "true" ]; then
+              echo "Removing stale draft release for '${TAG}'..."
+              gh release delete "${TAG}" --repo "${GITHUB_REPOSITORY}" --yes
+            else
+              echo "Error: GitHub Release for tag '${TAG}' already exists" >&2
+              exit 1
+            fi
           fi
 
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
