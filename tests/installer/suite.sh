@@ -192,7 +192,9 @@ if command -v setsid >/dev/null 2>&1; then
     out=$(setsid sh -c "HOME='${sb}/home' USER='${USER:-testuser}' PATH='${MOCK_BIN}:/usr/bin:/bin' XDG_BIN_HOME='${sb}/home/.local/bin' XDG_DATA_HOME='${sb}/home/.local/share' XDG_CONFIG_HOME='${sb}/home/.config' YC_FIXTURES_DIR='${FIXTURES}' YC_MOCK_LATEST='v1.0.0' NO_COLOR=1 sh '${INSTALL_SCRIPT}' --shell bash" </dev/null 2>&1)
     [ -x "${sb}/home/.local/bin/yalda-calendar" ] || fail "6. Binary not installed in no-tty mode"
     ! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "6. Shell file modified without tty or --yes"
-    printf '%s' "${out}" | grep -Fq "Add this to" || fail "6. Manual instructions not printed"
+    printf '%s' "${out}" | grep -Fq "no terminal is available to ask you, and --yes was not given" || fail "6. Skip reason not printed"
+    printf '%s' "${out}" | grep -Fq "# >>> yalda-calendar initialize >>>" || fail "6. Manual marker block not printed"
+    printf '%s' "${out}" | grep -Fq -- "--setup-path" || fail "6. --setup-path hint not printed"
     pass "6. No terminal & no --yes prints manual instructions"
 else
     pass "6. Skipped (setsid unavailable)"
@@ -338,4 +340,158 @@ printf '%s' "${out}" | grep -Fq "x86_64-unknown-linux-musl" || fail "16. Expecte
 [ -x "${sb}/home/.local/bin/yalda-calendar" ] || fail "16. musl binary not installed"
 pass "16. Prefers static musl archive when published"
 
-echo "All 16 installer scenarios passed!"
+# 17. Pseudo-terminal (real /dev/tty rw) with consent granted ('y') and declined ('n')
+if command -v python3 >/dev/null 2>&1; then
+    run_in_pty() {
+        pty_sb="$1"
+        pty_ans="$2"
+        python3 - "${INSTALL_SCRIPT}" "${pty_sb}" "${MOCK_BIN}" "${FIXTURES}" "${pty_ans}" <<'PYEOF'
+import fcntl, os, pty, select, subprocess, sys, termios, time
+
+install_script, sb, mock_bin, fixtures, ans = sys.argv[1:6]
+master, slave = pty.openpty()
+env = {
+    "HOME": f"{sb}/home",
+    "USER": os.environ.get("USER", "testuser"),
+    "PATH": f"{mock_bin}:/usr/bin:/bin",
+    "XDG_BIN_HOME": f"{sb}/home/.local/bin",
+    "XDG_DATA_HOME": f"{sb}/home/.local/share",
+    "XDG_CONFIG_HOME": f"{sb}/home/.config",
+    "YC_FIXTURES_DIR": fixtures,
+    "YC_MOCK_LATEST": "v1.0.0",
+    "NO_COLOR": "1",
+}
+def setup_tty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+proc = subprocess.Popen(
+    ["sh", install_script, "--shell", "bash"],
+    stdin=slave, stdout=slave, stderr=slave,
+    env=env, preexec_fn=setup_tty, close_fds=True,
+)
+os.close(slave)
+buf = bytearray()
+sent = False
+deadline = time.time() + 15
+while time.time() < deadline:
+    r, _, _ = select.select([master], [], [], 0.2)
+    if r:
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if not sent and b"[y/N]" in buf:
+            os.write(master, (ans + "\n").encode())
+            sent = True
+    elif proc.poll() is not None:
+        break
+proc.wait(timeout=5)
+os.close(master)
+sys.stdout.write(buf.decode("utf-8", errors="replace"))
+sys.exit(proc.returncode)
+PYEOF
+    }
+
+    sb=$(new_sandbox "pty-yes")
+    printf '# pty yes\n' > "${sb}/home/.bashrc"
+    out=$(run_in_pty "${sb}" "y")
+    grep -Fq "# >>> yalda-calendar initialize >>>" "${sb}/home/.bashrc" || fail "17a. Expected .bashrc edit on PTY 'y'"
+    printf '%s' "${out}" | grep -Fq "PATH outcome: verified" || fail "17a. Expected verified outcome on PTY 'y'"
+    pass "17a. Pseudo-terminal consent granted ('y') edits and verifies"
+
+    sb=$(new_sandbox "pty-no")
+    printf '# pty no\n' > "${sb}/home/.bashrc"
+    out=$(run_in_pty "${sb}" "n")
+    [ -x "${sb}/home/.local/bin/yalda-calendar" ] || fail "17b. Binary not installed on PTY 'n'"
+    ! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "17b. .bashrc modified despite PTY 'n'"
+    ! printf '%s' "${out}" | grep -Fq "PATH outcome: verified" || fail "17b. False PATH success claim on PTY 'n'"
+    printf '%s' "${out}" | grep -Fq -- "--setup-path" || fail "17b. Missing --setup-path hint on PTY 'n'"
+    pass "17b. Pseudo-terminal consent declined ('n') leaves shell untouched"
+else
+    pass "17. Skipped (python3 unavailable)"
+fi
+
+# 18. No controlling terminal with --yes => explains skip, edits, syntax checks, verifies
+sb=$(new_sandbox "notty-yes")
+printf '# notty yes\n' > "${sb}/home/.bashrc"
+if command -v setsid >/dev/null 2>&1; then
+    out=$(setsid sh -c "HOME='${sb}/home' USER='${USER:-testuser}' PATH='${MOCK_BIN}:/usr/bin:/bin' XDG_BIN_HOME='${sb}/home/.local/bin' XDG_DATA_HOME='${sb}/home/.local/share' XDG_CONFIG_HOME='${sb}/home/.config' YC_FIXTURES_DIR='${FIXTURES}' YC_MOCK_LATEST='v1.0.0' NO_COLOR=1 sh '${INSTALL_SCRIPT}' --yes --shell bash" </dev/null 2>&1)
+    grep -Fq "# >>> yalda-calendar initialize >>>" "${sb}/home/.bashrc" || fail "18. .bashrc not edited with --yes"
+    printf '%s' "${out}" | grep -Fq "Skipping confirmation because --yes was given" || fail "18. Missing skip explanation"
+    printf '%s' "${out}" | grep -Fq "PATH outcome: verified" || fail "18. Expected verified outcome"
+    pass "18. No controlling terminal with --yes edits, syntax-checks, and verifies"
+else
+    pass "18. Skipped (setsid unavailable)"
+fi
+
+# 19. System/login setup already adds ~/.local/bin => no edit
+sb=$(new_sandbox "login-adds-bin")
+cat > "${sb}/home/.profile" <<'EOF'
+if [ -d "$HOME/.local/bin" ]; then
+    PATH="$HOME/.local/bin:$PATH"
+fi
+EOF
+printf '# untouched bashrc\n' > "${sb}/home/.bashrc"
+out=$(run_inst "${sb}" --yes --shell bash)
+! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "19. .bashrc edited even though fresh session already finds binary"
+printf '%s' "${out}" | grep -Fq "fresh bash session already finds yalda-calendar" || fail "19. Missing fresh-session notice"
+pass "19. Login setup already adding ~/.local/bin skips shell edit"
+
+# 20. Broken syntax after edit => backup restored, manifest omits EDITED_SHELL, failed and rolled back
+sb=$(new_sandbox "broken-syntax")
+printf '# existing valid line\nif (\n' > "${sb}/home/.bashrc"
+out=$(run_inst "${sb}" --yes --shell bash 2>&1)
+printf '%s' "${out}" | grep -Fq "PATH outcome: failed and rolled back" || fail "20. Missing 'failed and rolled back' outcome"
+! printf '%s' "${out}" | grep -Fq "PATH outcome: verified" || fail "20. False PATH success claim after syntax failure"
+! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "20. Broken edit was not rolled back"
+grep -Fq "if (" "${sb}/home/.bashrc" || fail "20. Original file content not restored"
+! grep -Fq "EDITED_SHELL" "${sb}/home/.local/share/yalda-calendar/install-manifest.tsv" || fail "20. Manifest recorded rolled-back shell edit"
+pass "20. Broken syntax triggers automatic backup restore and 'failed and rolled back'"
+
+# 21. Target shell not installed => edited but not verified (no PATH success claim)
+sb=$(new_sandbox "missing-shell")
+out=$(run_inst "${sb}" --yes --shell nosuchshell 2>&1)
+grep -Fq "# >>> yalda-calendar initialize >>>" "${sb}/home/.profile" || fail "21. Expected .profile edit"
+printf '%s' "${out}" | grep -Fq "PATH outcome: edited but not verified" || fail "21. Expected 'edited but not verified'"
+! printf '%s' "${out}" | grep -Fq "PATH outcome: verified" || fail "21. False PATH success claim for missing shell"
+pass "21. Uninstalled target shell reports 'edited but not verified'"
+
+# 22. --setup-path on existing installation (with --dry-run, --yes, --shell) and missing manifest
+sb=$(new_sandbox "setup-path")
+if run_inst "${sb}" --setup-path --yes --shell bash >/dev/null 2>&1; then
+    fail "22. Expected --setup-path without manifest to fail"
+fi
+printf '# setup-path test\n' > "${sb}/home/.bashrc"
+run_inst "${sb}" --no-modify-path --shell bash >/dev/null
+! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "22. Initial --no-modify-path edited .bashrc"
+out_dry=$(run_inst "${sb}" --setup-path --dry-run --shell bash)
+printf '%s' "${out_dry}" | grep -Fq "PATH Setup Plan (--setup-path)" || fail "22. --setup-path --dry-run missing plan"
+! grep -Fq "yalda-calendar" "${sb}/home/.bashrc" || fail "22. --setup-path --dry-run modified .bashrc"
+out_apply=$(run_inst "${sb}" --setup-path --yes --shell bash)
+grep -Fq "# >>> yalda-calendar initialize >>>" "${sb}/home/.bashrc" || fail "22. --setup-path did not update .bashrc"
+printf '%s' "${out_apply}" | grep -Fq "PATH outcome: verified" || fail "22. --setup-path did not verify"
+pass "22. --setup-path configures PATH from existing manifest"
+
+# 23. --dry-run plan checks, --help piped format, export line, and unindented manual block
+out_help=$(sh "${INSTALL_SCRIPT}" --help)
+printf '%s' "${out_help}" | grep -Fq "curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- [OPTIONS]" || fail "23. --help missing 'curl -fsSL ... | sh -s --' form"
+printf '%s' "${out_help}" | grep -Fq "Download first, read it, then run it with sh install.sh <options>" || fail "23. --help missing download-first guidance"
+
+sb=$(new_sandbox "guidance")
+printf '# guidance\n' > "${sb}/home/.bashrc"
+out_plan=$(run_inst "${sb}" --dry-run --shell bash)
+printf '%s' "${out_plan}" | grep -Fq "fresh bash session (~10s timeout)" || fail "23. --dry-run missing fresh-session check in plan"
+printf '%s' "${out_plan}" | grep -Fq "bash syntax" || fail "23. --dry-run missing syntax check in plan"
+
+out_manual=$(run_inst "${sb}" --no-modify-path --shell bash)
+printf '%s' "${out_manual}" | grep -Fq "export PATH=\"\$PATH:${sb}/home/.local/bin\"" || fail "23. Missing exact export line"
+printf '%s' "${out_manual}" | grep -Fq "already open does not pick up" || fail "23. Missing already-open terminal explanation"
+printf '%s' "${out_manual}" | grep -Fq '^# >>> yalda-calendar initialize >>>' || printf '%s\n' "${out_manual}" | grep -Fqx '# >>> yalda-calendar initialize >>>' || fail "23. Manual block has extra leading spaces"
+printf '%s\n' "${out_manual}" | grep -Fqx 'case ":$PATH:" in' || fail "23. Manual block case line has extra leading spaces"
+pass "23. --help, --dry-run checks, export line, and unindented manual block verified"
+
+echo "All 23 installer scenarios passed!"

@@ -121,12 +121,19 @@ root privileges. Shows a complete plan before changing anything and asks
 before editing any shell startup file.
 
 Usage:
-  install.sh [OPTIONS]
+  curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- [OPTIONS]
+  sh install.sh [OPTIONS]
+
+Safer alternative:
+  Download first, read it, then run it with sh install.sh <options>
+  (interactive prompts use your terminal via /dev/tty).
 
 Options:
-  --dry-run           Show the full plan without downloading or changing files
+  --dry-run           Show the full plan (including checks) without changing files
   --yes               Accept shell startup file edits without prompting
   --no-modify-path    Do not edit any shell startup file
+  --setup-path        Configure PATH only for an existing installation
+                      (reads install manifest; works with --yes, --dry-run, --shell)
   --version <tag>     Install a specific release tag (e.g. v1.0.0)
   --shell <name>      Override detected login shell (bash, zsh, fish, sh)
   --status            Show installed version, paths, and shell edits
@@ -145,6 +152,16 @@ yc_parse_args() {
     YC_SHELL_OVERRIDE=""
     YC_MODE="install"
     YC_PURGE=0
+    YC_PATH_OUTCOME=""
+    YC_PATH_REASON=""
+    YC_TTY_AVAILABLE=0
+    YC_SKIP_CONSENT_REASON=""
+    YC_FRESH_FOUND=0
+    YC_SETUP_PATH_ONLY=0
+    YC_DID_EDIT_SHELL=0
+    YC_EDITED_SHELL_TARGET=""
+    YC_EDITED_SHELL_BACKUP=""
+    YC_EDITED_SHELL_CREATED=0
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -156,6 +173,10 @@ yc_parse_args() {
                 ;;
             --no-modify-path)
                 YC_NO_MODIFY_PATH=1
+                ;;
+            --setup-path)
+                YC_MODE="setup-path"
+                YC_SETUP_PATH_ONLY=1
                 ;;
             --version)
                 shift
@@ -486,13 +507,107 @@ yc_resolve_shell_target() {
     esac
 }
 
+yc_has_rw_tty() {
+    (exec </dev/tty >/dev/tty) 2>/dev/null
+}
+
+yc_run_with_timeout() {
+    YC_TO_SEC="$1"
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        if command -v setsid >/dev/null 2>&1; then
+            timeout "${YC_TO_SEC}" setsid "$@"
+        else
+            timeout "${YC_TO_SEC}" "$@"
+        fi
+        return $?
+    fi
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$@" &
+    else
+        "$@" &
+    fi
+    YC_TO_PID=$!
+    (
+        sleep "${YC_TO_SEC}"
+        kill -TERM "${YC_TO_PID}" 2>/dev/null || true
+        sleep 1
+        kill -KILL "${YC_TO_PID}" 2>/dev/null || true
+    ) >/dev/null 2>&1 &
+    YC_TO_WATCH=$!
+    wait "${YC_TO_PID}" 2>/dev/null
+    YC_TO_RC=$?
+    kill "${YC_TO_WATCH}" 2>/dev/null || true
+    wait "${YC_TO_WATCH}" 2>/dev/null || true
+    return "${YC_TO_RC}"
+}
+
+yc_fresh_shell_resolves_bin() {
+    YC_FRESH_SHELL="$1"
+    YC_EXPECTED_BIN="${YC_BIN_DIR}/yalda-calendar"
+    if [ ! -e "${YC_EXPECTED_BIN}" ]; then
+        return 1
+    fi
+    YC_EXPECTED_REAL=$(yc_resolve_symlink_target "${YC_EXPECTED_BIN}")
+
+    if ! command -v "${YC_FRESH_SHELL}" >/dev/null 2>&1; then
+        return 2
+    fi
+
+    YC_FRESH_OUT=""
+    YC_FRESH_RC=0
+    case "${YC_FRESH_SHELL}" in
+        bash)
+            YC_FRESH_OUT=$(yc_run_with_timeout 10 bash -il -c 'command -v yalda-calendar' </dev/null 2>/dev/null) || YC_FRESH_RC=$?
+            if [ "${YC_FRESH_RC}" -ne 0 ] || [ -z "${YC_FRESH_OUT}" ]; then
+                YC_FRESH_RC=0
+                YC_FRESH_OUT=$(yc_run_with_timeout 10 bash -i -c 'command -v yalda-calendar' </dev/null 2>/dev/null) || YC_FRESH_RC=$?
+            fi
+            ;;
+        zsh)
+            YC_FRESH_OUT=$(yc_run_with_timeout 10 zsh -il -c 'command -v yalda-calendar' </dev/null 2>/dev/null) || YC_FRESH_RC=$?
+            ;;
+        fish)
+            YC_FRESH_OUT=$(yc_run_with_timeout 10 fish -il -c 'command -s yalda-calendar' </dev/null 2>/dev/null) || YC_FRESH_RC=$?
+            ;;
+        *)
+            YC_FRESH_OUT=$(yc_run_with_timeout 10 "${YC_FRESH_SHELL}" -l -c 'command -v yalda-calendar' </dev/null 2>/dev/null) || YC_FRESH_RC=$?
+            ;;
+    esac
+
+    if [ "${YC_FRESH_RC}" -eq 124 ] || [ "${YC_FRESH_RC}" -eq 137 ] || [ "${YC_FRESH_RC}" -eq 143 ]; then
+        return 3
+    fi
+    if [ "${YC_FRESH_RC}" -ne 0 ] || [ -z "${YC_FRESH_OUT}" ]; then
+        return 1
+    fi
+
+    YC_FOUND_PATH=$(printf '%s\n' "${YC_FRESH_OUT}" | awk 'NF {last=$0} END {print last}' | tr -d '\r')
+    if [ -z "${YC_FOUND_PATH}" ] || [ ! -e "${YC_FOUND_PATH}" ]; then
+        return 1
+    fi
+    YC_FOUND_REAL=$(yc_resolve_symlink_target "${YC_FOUND_PATH}")
+    if [ "${YC_FOUND_REAL}" = "${YC_EXPECTED_REAL}" ]; then
+        return 0
+    fi
+    return 1
+}
+
 yc_check_path_needed() {
     YC_NEED_PATH=1
+    YC_FRESH_FOUND=0
     case ":${PATH:-}:" in
         *":${YC_BIN_DIR}:"*)
             YC_NEED_PATH=0
             ;;
     esac
+
+    if [ "${YC_NEED_PATH}" -eq 1 ] && [ -x "${YC_BIN_DIR}/yalda-calendar" ]; then
+        if yc_fresh_shell_resolves_bin "${YC_DETECTED_SHELL}"; then
+            YC_NEED_PATH=0
+            YC_FRESH_FOUND=1
+        fi
+    fi
 
     YC_PATH_BLOCK_PRESENT=0
     if [ "${YC_NEED_PATH}" -eq 1 ] && [ -f "${YC_SHELL_FILE}" ]; then
@@ -525,35 +640,44 @@ yc_format_path_block() {
 
 yc_print_plan() {
     printf '\n'
-    yc_info "Installation Plan"
-    if [ -n "${YC_INSTALLED_VERSION}" ]; then
-        yc_note "Action:      Update (${YC_INSTALLED_VERSION} -> ${YC_VERSION})"
+    if [ "${YC_SETUP_PATH_ONLY}" -eq 1 ]; then
+        yc_info "PATH Setup Plan (--setup-path)"
+        yc_note "Target bin:  ${YC_BIN_DIR}"
+        yc_note "Shell:       ${YC_DETECTED_SHELL} (${YC_SHELL_FILE})"
     else
-        yc_note "Action:      Fresh install"
+        yc_info "Installation Plan"
+        if [ -n "${YC_INSTALLED_VERSION}" ]; then
+            yc_note "Action:      Update (${YC_INSTALLED_VERSION} -> ${YC_VERSION})"
+        else
+            yc_note "Action:      Fresh install"
+        fi
+        yc_note "Version:     ${YC_VERSION}"
+        yc_note "Platform:    ${YC_TARGET}"
+        yc_note "Download:    ${YC_ARCHIVE_URL}"
+        yc_note "SHA-256:     ${YC_EXPECTED_SHA}"
+        yc_note "Destination: ${YC_BIN_DIR}"
+        yc_note "Files to create:"
+        yc_note "  - ${YC_BIN_DIR}/yalda-calendar"
+        if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
+            yc_note "  - ${YC_BIN_DIR}/ycal"
+        else
+            yc_note "  - (skipping ycal: existing command at ${YC_YCAL_CONFLICT_PATH})"
+        fi
+        yc_note "  - ${YC_MANIFEST_FILE}"
     fi
-    yc_note "Version:     ${YC_VERSION}"
-    yc_note "Platform:    ${YC_TARGET}"
-    yc_note "Download:    ${YC_ARCHIVE_URL}"
-    yc_note "SHA-256:     ${YC_EXPECTED_SHA}"
-    yc_note "Destination: ${YC_BIN_DIR}"
-    yc_note "Files to create:"
-    yc_note "  - ${YC_BIN_DIR}/yalda-calendar"
-    if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
-        yc_note "  - ${YC_BIN_DIR}/ycal"
-    else
-        yc_note "  - (skipping ycal: existing command at ${YC_YCAL_CONFLICT_PATH})"
-    fi
-    yc_note "  - ${YC_MANIFEST_FILE}"
 
     if [ "${YC_NO_MODIFY_PATH}" -eq 1 ]; then
         yc_note "PATH setup:  Skipped (--no-modify-path)"
+    elif [ "${YC_NEED_PATH}" -eq 0 ] && [ "${YC_FRESH_FOUND}" -eq 1 ]; then
+        yc_note "PATH setup:  Not needed (fresh ${YC_DETECTED_SHELL} session already finds yalda-calendar)"
     elif [ "${YC_NEED_PATH}" -eq 0 ]; then
-        yc_note "PATH setup:  Not needed (${YC_BIN_DIR} is already on PATH)"
+        yc_note "PATH setup:  Not needed (${YC_BIN_DIR} is already on current PATH)"
     elif [ "${YC_PATH_BLOCK_PRESENT}" -eq 1 ]; then
-        yc_note "PATH setup:  Already configured in ${YC_SHELL_FILE}"
+        yc_note "PATH setup:  Marker block already present in ${YC_SHELL_FILE}; will verify with fresh ${YC_DETECTED_SHELL} session"
     else
-        yc_note "PATH setup:  Will ask to append to ${YC_SHELL_FILE}"
-        yc_note "Exact lines to add:"
+        yc_note "PATH checks: Will check current PATH, then run a fresh ${YC_DETECTED_SHELL} session (~10s timeout) before proposing edits"
+        yc_note "PATH setup:  If not found, will back up ${YC_SHELL_FILE}, append marker block (with consent or --yes), check marker uniqueness and ${YC_DETECTED_SHELL} syntax, and re-verify in a fresh session"
+        yc_note "Exact lines to add if needed:"
         yc_format_path_block | sed 's/^/      /'
     fi
     printf '\n'
@@ -561,7 +685,7 @@ yc_print_plan() {
 
 yc_ask_tty_yn() {
     YC_PROMPT_MSG="$1"
-    if ! (exec </dev/tty) 2>/dev/null; then
+    if ! yc_has_rw_tty; then
         return 2
     fi
     printf '%s [y/N] ' "${YC_PROMPT_MSG}" >/dev/tty
@@ -605,6 +729,7 @@ yc_append_shell_block() {
     fi
 
     YC_BACKUP_USED=""
+    YC_EDITED_SHELL_CREATED=0
     if [ -f "${YC_REAL_TARGET}" ]; then
         YC_STAMP=$(date +%Y%m%d%H%M%S)
         YC_BACKUP_PATH="${YC_REAL_TARGET}.bak.${YC_STAMP}"
@@ -638,6 +763,7 @@ yc_append_shell_block() {
     else
         yc_format_path_block > "${YC_REAL_TARGET}" || yc_fail "Failed creating ${YC_REAL_TARGET}."
         yc_record_rollback "RM_FILE" "${YC_REAL_TARGET}" ""
+        YC_EDITED_SHELL_CREATED=1
     fi
 
     YC_EDITED_SHELL_TARGET="${YC_TARGET}"
@@ -649,6 +775,170 @@ yc_append_shell_block() {
     fi
     if [ -n "${YC_BACKUP_USED}" ]; then
         yc_note "Backup saved at: ${YC_BACKUP_USED}"
+    fi
+}
+
+yc_verify_marker_uniqueness() {
+    YC_CHECK_FILE=$(yc_resolve_symlink_target "$1")
+    YC_START_COUNT=$(grep -Fc "# >>> yalda-calendar initialize >>>" "${YC_CHECK_FILE}" 2>/dev/null || true)
+    YC_END_COUNT=$(grep -Fc "# <<< yalda-calendar initialize <<<" "${YC_CHECK_FILE}" 2>/dev/null || true)
+    [ "${YC_START_COUNT}" -eq 1 ] && [ "${YC_END_COUNT}" -eq 1 ]
+}
+
+yc_check_shell_syntax() {
+    YC_SYN_SHELL="$1"
+    YC_SYN_FILE=$(yc_resolve_symlink_target "$2")
+    if ! command -v "${YC_SYN_SHELL}" >/dev/null 2>&1; then
+        return 2
+    fi
+    case "${YC_SYN_SHELL}" in
+        bash)
+            bash -n "${YC_SYN_FILE}" >/dev/null 2>&1 || return 1
+            ;;
+        zsh)
+            zsh -n "${YC_SYN_FILE}" >/dev/null 2>&1 || return 1
+            ;;
+        fish)
+            fish --no-execute "${YC_SYN_FILE}" >/dev/null 2>&1 || return 1
+            ;;
+        *)
+            "${YC_SYN_SHELL}" -n "${YC_SYN_FILE}" >/dev/null 2>&1 || return 1
+            ;;
+    esac
+    return 0
+}
+
+yc_rollback_shell_edit() {
+    YC_RB_TARGET=$(yc_resolve_symlink_target "${YC_EDITED_SHELL_TARGET}")
+    if [ "${YC_EDITED_SHELL_CREATED}" -eq 1 ]; then
+        rm -f "${YC_RB_TARGET}" 2>/dev/null || true
+        YC_PATH_REASON="syntax or marker check failed; removed newly created ${YC_EDITED_SHELL_TARGET}"
+    elif [ -n "${YC_EDITED_SHELL_BACKUP}" ] && [ -f "${YC_EDITED_SHELL_BACKUP}" ]; then
+        mv "${YC_EDITED_SHELL_BACKUP}" "${YC_RB_TARGET}" 2>/dev/null || cp -p "${YC_EDITED_SHELL_BACKUP}" "${YC_RB_TARGET}" 2>/dev/null || true
+        YC_PATH_REASON="syntax or marker check failed; restored backup ${YC_EDITED_SHELL_BACKUP} to ${YC_EDITED_SHELL_TARGET}"
+    else
+        YC_PATH_REASON="syntax or marker check failed; could not locate backup for ${YC_EDITED_SHELL_TARGET}"
+    fi
+    YC_DID_EDIT_SHELL=0
+    YC_EDITED_SHELL_TARGET=""
+    YC_EDITED_SHELL_BACKUP=""
+    YC_EDITED_SHELL_CREATED=0
+    YC_PATH_OUTCOME="failed and rolled back"
+    yc_err "Shell file verification failed; rolled back changes (${YC_PATH_REASON})."
+}
+
+yc_run_path_step() {
+    YC_DID_EDIT_SHELL=0
+    YC_EDITED_SHELL_TARGET=""
+    YC_EDITED_SHELL_BACKUP=""
+    YC_EDITED_SHELL_CREATED=0
+    YC_PATH_OUTCOME=""
+    YC_PATH_REASON=""
+    YC_SKIP_CONSENT_REASON=""
+
+    if [ "${YC_NO_MODIFY_PATH}" -eq 1 ]; then
+        YC_PATH_OUTCOME="skipped"
+        YC_PATH_REASON="--no-modify-path was given"
+        return 0
+    fi
+
+    case ":${PATH:-}:" in
+        *":${YC_BIN_DIR}:"*)
+            YC_NEED_PATH=0
+            YC_PATH_OUTCOME="already on path"
+            return 0
+            ;;
+    esac
+
+    YC_NEED_PATH=1
+    YC_FRESH_RC=0
+    yc_fresh_shell_resolves_bin "${YC_DETECTED_SHELL}" || YC_FRESH_RC=$?
+    if [ "${YC_FRESH_RC}" -eq 0 ]; then
+        YC_NEED_PATH=0
+        YC_FRESH_FOUND=1
+        YC_PATH_OUTCOME="fresh session found"
+        yc_ok "A fresh ${YC_DETECTED_SHELL} session already finds yalda-calendar; no shell file edit is needed."
+        yc_note "Opening a new terminal or logging in again will pick it up automatically."
+        return 0
+    fi
+
+    if [ -f "${YC_SHELL_FILE}" ] && grep -Fq "# >>> yalda-calendar initialize >>>" "${YC_SHELL_FILE}"; then
+        YC_PATH_BLOCK_PRESENT=1
+        YC_PATH_OUTCOME="already configured"
+        return 0
+    fi
+    YC_PATH_BLOCK_PRESENT=0
+
+    YC_SHOULD_EDIT=0
+    if yc_has_rw_tty; then
+        YC_TTY_AVAILABLE=1
+    else
+        YC_TTY_AVAILABLE=0
+    fi
+
+    if [ "${YC_YES}" -eq 1 ]; then
+        if [ "${YC_TTY_AVAILABLE}" -eq 1 ]; then
+            YC_SKIP_CONSENT_REASON="Skipping confirmation because --yes was given."
+        else
+            YC_SKIP_CONSENT_REASON="Skipping confirmation because --yes was given and no terminal is available."
+        fi
+        yc_note "${YC_SKIP_CONSENT_REASON}"
+        YC_SHOULD_EDIT=1
+    elif [ "${YC_TTY_AVAILABLE}" -eq 1 ]; then
+        yc_ask_tty_yn "Add ${YC_BIN_DIR} to PATH in ${YC_SHELL_FILE}?"
+        YC_ANS=$?
+        if [ "${YC_ANS}" -eq 0 ]; then
+            YC_SHOULD_EDIT=1
+        elif [ "${YC_ANS}" -eq 2 ]; then
+            YC_SKIP_CONSENT_REASON="Skipping shell file edit because no terminal is available to ask you, and --yes was not given."
+            yc_warn "${YC_SKIP_CONSENT_REASON}"
+            YC_PATH_OUTCOME="manual needed"
+        else
+            yc_note "Declined shell file edit; continuing without modifying shell files."
+            YC_PATH_OUTCOME="declined"
+        fi
+    else
+        YC_SKIP_CONSENT_REASON="Skipping shell file edit because no terminal is available to ask you, and --yes was not given."
+        yc_warn "${YC_SKIP_CONSENT_REASON}"
+        YC_PATH_OUTCOME="manual needed"
+    fi
+
+    if [ "${YC_SHOULD_EDIT}" -eq 0 ]; then
+        return 0
+    fi
+
+    yc_append_shell_block "${YC_SHELL_FILE}"
+    YC_DID_EDIT_SHELL=1
+
+    if ! yc_verify_marker_uniqueness "${YC_SHELL_FILE}"; then
+        yc_rollback_shell_edit
+        return 0
+    fi
+
+    YC_SYN_RC=0
+    yc_check_shell_syntax "${YC_DETECTED_SHELL}" "${YC_SHELL_FILE}" || YC_SYN_RC=$?
+    if [ "${YC_SYN_RC}" -eq 1 ]; then
+        yc_rollback_shell_edit
+        return 0
+    fi
+
+    YC_POST_RC=0
+    yc_fresh_shell_resolves_bin "${YC_DETECTED_SHELL}" || YC_POST_RC=$?
+    if [ "${YC_POST_RC}" -eq 0 ]; then
+        YC_PATH_OUTCOME="verified"
+        yc_ok "PATH verification: verified (a fresh ${YC_DETECTED_SHELL} session finds yalda-calendar)."
+    elif [ "${YC_POST_RC}" -eq 2 ]; then
+        YC_PATH_OUTCOME="edited but not verified"
+        YC_PATH_REASON="target shell '${YC_DETECTED_SHELL}' is not installed"
+        yc_warn "PATH verification: edited but not verified (${YC_PATH_REASON})."
+    elif [ "${YC_POST_RC}" -eq 3 ]; then
+        YC_PATH_OUTCOME="edited but not verified"
+        YC_PATH_REASON="fresh ${YC_DETECTED_SHELL} session check timed out after 10s"
+        yc_warn "PATH verification: edited but not verified (${YC_PATH_REASON})."
+    else
+        YC_PATH_OUTCOME="edited but not verified"
+        YC_PATH_REASON="a fresh ${YC_DETECTED_SHELL} session still did not resolve yalda-calendar"
+        yc_warn "PATH verification: edited but not verified (${YC_PATH_REASON})."
     fi
 }
 
@@ -676,21 +966,25 @@ yc_write_manifest() {
     YC_TMP_MANIFEST="${YC_TMP_DIR}/install-manifest.tsv"
 
     {
-        printf 'VERSION\t%s\n' "${YC_VERSION}"
-        printf 'INSTALLED_AT\t%s\n' "${YC_NOW_UTC}"
-        printf 'BIN_DIR\t%s\n' "${YC_BIN_DIR}"
-        printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/yalda-calendar"
-        if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
-            printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/ycal"
+        if [ "${YC_SETUP_PATH_ONLY}" -eq 1 ] && [ -f "${YC_MANIFEST_FILE}" ]; then
+            awk -F '\t' '$1 == "VERSION" || $1 == "INSTALLED_AT" || $1 == "BIN_DIR" || $1 == "CREATED_FILE" {print $0}' "${YC_MANIFEST_FILE}"
+        else
+            printf 'VERSION\t%s\n' "${YC_VERSION}"
+            printf 'INSTALLED_AT\t%s\n' "${YC_NOW_UTC}"
+            printf 'BIN_DIR\t%s\n' "${YC_BIN_DIR}"
+            printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/yalda-calendar"
+            if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
+                printf 'CREATED_FILE\t%s\n' "${YC_BIN_DIR}/ycal"
+            fi
         fi
-        if [ "${YC_SHELL_KIND}" = "fish" ] && [ "${YC_DID_EDIT_SHELL}" -eq 1 ]; then
-            printf 'CREATED_FILE\t%s\n' "${YC_SHELL_FILE}"
+        if [ "${YC_DID_EDIT_SHELL}" -eq 1 ] && [ "${YC_EDITED_SHELL_CREATED}" -eq 1 ]; then
+            printf 'CREATED_FILE\t%s\n' "${YC_EDITED_SHELL_TARGET}"
         fi
         # Preserve previous EDITED_SHELL records if still present
         if [ -f "${YC_MANIFEST_FILE}" ]; then
             awk -F '\t' '$1 == "EDITED_SHELL" {print $0}' "${YC_MANIFEST_FILE}"
         fi
-        if [ "${YC_DID_EDIT_SHELL}" -eq 1 ] && [ "${YC_SHELL_KIND}" != "fish" ]; then
+        if [ "${YC_DID_EDIT_SHELL}" -eq 1 ] && [ "${YC_EDITED_SHELL_CREATED}" -eq 0 ]; then
             printf 'EDITED_SHELL\t%s\t%s\n' "${YC_EDITED_SHELL_TARGET}" "${YC_EDITED_SHELL_BACKUP}"
         fi
     } > "${YC_TMP_MANIFEST}" || yc_fail "Could not write temporary manifest."
@@ -701,45 +995,90 @@ yc_write_manifest() {
     mv "${YC_TMP_MANIFEST}" "${YC_MANIFEST_FILE}" || yc_fail "Could not save install manifest at ${YC_MANIFEST_FILE}."
 }
 
+yc_print_manual_path_steps() {
+    yc_note "To configure PATH manually, run this safe append command:"
+    if [ "${YC_SHELL_KIND}" = "fish" ]; then
+        printf "mkdir -p \"%s\" && printf '%%s\\n' '# >>> yalda-calendar initialize >>>' 'if not contains \"%s\" \$PATH' '    set -gx PATH \$PATH \"%s\"' 'end' '# <<< yalda-calendar initialize <<<' >> \"%s\"\n" \
+            "$(dirname "${YC_SHELL_FILE}")" "${YC_BIN_DIR}" "${YC_BIN_DIR}" "${YC_SHELL_FILE}"
+    else
+        printf "printf '%%s\\n' '# >>> yalda-calendar initialize >>>' 'case \":\$PATH:\" in' '  *\":%s:\"*) ;;' '  *) export PATH=\"\$PATH:%s\" ;;' 'esac' '# <<< yalda-calendar initialize <<<' >> \"%s\"\n" \
+            "${YC_BIN_DIR}" "${YC_BIN_DIR}" "${YC_SHELL_FILE}"
+    fi
+    yc_note "Or copy and paste these exact lines into ${YC_SHELL_FILE} by hand:"
+    yc_format_path_block
+    yc_note "Or finish PATH setup later with:"
+    yc_note "  curl -fsSL ${YC_REPO_URL}/releases/latest/download/install.sh | sh -s -- --setup-path"
+    yc_note "  (or if downloaded locally: sh install.sh --setup-path)"
+}
+
 yc_print_summary() {
     printf '\n'
-    yc_ok "Yalda Calendar ${YC_VERSION} is installed!"
-    if [ -n "${YC_INSTALLED_VERSION}" ]; then
-        yc_note "Updated from ${YC_INSTALLED_VERSION} to ${YC_VERSION}."
-    fi
-    yc_note "Installed binaries:"
-    yc_note "  - ${YC_BIN_DIR}/yalda-calendar"
-    if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
-        yc_note "  - ${YC_BIN_DIR}/ycal"
+    if [ "${YC_SETUP_PATH_ONLY}" -eq 1 ]; then
+        yc_ok "Yalda Calendar PATH setup finished."
     else
-        yc_warn "Skipped installing 'ycal' because ${YC_YCAL_CONFLICT_PATH} already exists."
-        yc_note "To use a shortcut in your shell, add: alias ycal='yalda-calendar'"
+        yc_ok "Yalda Calendar ${YC_VERSION} is installed!"
+        if [ -n "${YC_INSTALLED_VERSION}" ]; then
+            yc_note "Updated from ${YC_INSTALLED_VERSION} to ${YC_VERSION}."
+        fi
+        yc_note "Installed binaries:"
+        yc_note "  - ${YC_BIN_DIR}/yalda-calendar"
+        if [ "${YC_INSTALL_YCAL}" -eq 1 ]; then
+            yc_note "  - ${YC_BIN_DIR}/ycal"
+        else
+            yc_warn "Skipped installing 'ycal' because ${YC_YCAL_CONFLICT_PATH} already exists."
+            yc_note "To use a shortcut in your shell, add: alias ycal='yalda-calendar'"
+        fi
     fi
     yc_note "Install record: ${YC_MANIFEST_FILE}"
 
-    if [ "${YC_DID_EDIT_SHELL}" -eq 1 ]; then
-        yc_note "Shell file changed: ${YC_EDITED_SHELL_TARGET}"
-        if [ -n "${YC_EDITED_SHELL_BACKUP}" ]; then
-            yc_note "Backup location:    ${YC_EDITED_SHELL_BACKUP}"
-        fi
-        yc_note "Note: only ${YC_DETECTED_SHELL} was configured; use --shell <name> for others."
-        yc_note "To start using it now, open a new terminal or run:"
-        if [ "${YC_SHELL_KIND}" = "fish" ]; then
-            yc_note "  source ${YC_SHELL_FILE}"
-        else
-            yc_note "  . \"${YC_SHELL_FILE}\""
-        fi
-    elif [ "${YC_NEED_PATH}" -eq 1 ] && [ "${YC_PATH_BLOCK_PRESENT}" -eq 0 ]; then
-        yc_note "PATH was not modified. Add this to ${YC_SHELL_FILE}:"
-        yc_format_path_block | sed 's/^/  /'
-        yc_note "Or run right now via: ${YC_BIN_DIR}/yalda-calendar"
-    else
-        yc_note "Run now with: yalda-calendar (or ycal)"
-    fi
+    case "${YC_PATH_OUTCOME}" in
+        verified)
+            yc_ok "PATH outcome: verified (a fresh ${YC_DETECTED_SHELL} session finds yalda-calendar)."
+            yc_note "Shell file changed: ${YC_EDITED_SHELL_TARGET}"
+            if [ -n "${YC_EDITED_SHELL_BACKUP}" ]; then
+                yc_note "Backup location:    ${YC_EDITED_SHELL_BACKUP}"
+            fi
+            yc_note "Note: only ${YC_DETECTED_SHELL} was configured; use --shell <name> for others."
+            yc_note "To load the updated file in this terminal, run:"
+            if [ "${YC_SHELL_KIND}" = "fish" ]; then
+                yc_note "  source \"${YC_SHELL_FILE}\""
+            else
+                yc_note "  . \"${YC_SHELL_FILE}\""
+            fi
+            ;;
+        "edited but not verified")
+            yc_warn "PATH outcome: edited but not verified (${YC_PATH_REASON})."
+            yc_note "Shell file changed: ${YC_EDITED_SHELL_TARGET}"
+            if [ -n "${YC_EDITED_SHELL_BACKUP}" ]; then
+                yc_note "Backup location:    ${YC_EDITED_SHELL_BACKUP}"
+            fi
+            ;;
+        "failed and rolled back")
+            yc_err "PATH outcome: failed and rolled back (${YC_PATH_REASON})."
+            yc_print_manual_path_steps
+            ;;
+        "fresh session found")
+            yc_ok "PATH outcome: no shell file edit needed (a fresh ${YC_DETECTED_SHELL} session already finds yalda-calendar)."
+            yc_note "Opening a new terminal or logging in again will pick it up."
+            ;;
+        "already on path")
+            yc_ok "PATH outcome: ${YC_BIN_DIR} is already on your current PATH."
+            ;;
+        "already configured")
+            yc_note "PATH outcome: marker block is already present in ${YC_SHELL_FILE}."
+            ;;
+        *)
+            yc_warn "PATH was not modified (${YC_PATH_REASON:-no shell file edit was performed})."
+            yc_print_manual_path_steps
+            ;;
+    esac
 
-    yc_note "Check version: yalda-calendar --version"
+    yc_note "To use yalda-calendar in this current terminal right now, run:"
+    yc_note "  export PATH=\"\$PATH:${YC_BIN_DIR}\""
+    yc_note "A terminal that is already open does not pick up shell startup changes until you run source (or .) or open a new terminal."
+    yc_note "Check version: ${YC_BIN_DIR}/yalda-calendar --version"
     yc_note "Uninstall:     curl -fsSL ${YC_REPO_URL}/releases/latest/download/install.sh | sh -s -- --uninstall"
-    yc_note "Help:          yalda-calendar --help"
+    yc_note "Help:          ${YC_BIN_DIR}/yalda-calendar --help"
     printf '\n'
 }
 
@@ -957,35 +1296,42 @@ yc_cmd_install() {
         YC_INSTALL_YCAL=0
     fi
 
-    YC_DID_EDIT_SHELL=0
-    YC_EDITED_SHELL_TARGET=""
-    YC_EDITED_SHELL_BACKUP=""
-
-    if [ "${YC_NO_MODIFY_PATH}" -eq 0 ] && [ "${YC_NEED_PATH}" -eq 1 ] && [ "${YC_PATH_BLOCK_PRESENT}" -eq 0 ]; then
-        YC_SHOULD_EDIT=0
-        if [ "${YC_YES}" -eq 1 ]; then
-            YC_SHOULD_EDIT=1
-        else
-            yc_ask_tty_yn "Add ${YC_BIN_DIR} to PATH in ${YC_SHELL_FILE}?"
-            YC_ANS=$?
-            if [ "${YC_ANS}" -eq 0 ]; then
-                YC_SHOULD_EDIT=1
-            elif [ "${YC_ANS}" -eq 2 ]; then
-                yc_warn "No interactive terminal available and --yes not set; skipping shell file edit."
-            else
-                yc_note "Declined shell file edit; continuing with binary installation."
-            fi
-        fi
-
-        if [ "${YC_SHOULD_EDIT}" -eq 1 ]; then
-            yc_append_shell_block "${YC_SHELL_FILE}"
-            YC_DID_EDIT_SHELL=1
-        fi
-    fi
+    yc_run_path_step
 
     yc_write_manifest
     YC_ROLLBACK_ARMED=0
     trap - INT TERM
+    yc_print_summary
+    yc_cleanup_tmp
+}
+
+yc_cmd_setup_path() {
+    if [ ! -f "${YC_MANIFEST_FILE}" ]; then
+        yc_fail "No existing installation manifest found at ${YC_MANIFEST_FILE}. Install Yalda Calendar first."
+    fi
+
+    YC_MANIFEST_BIN_DIR=$(awk -F '\t' '$1 == "BIN_DIR" {print $2; exit 0}' "${YC_MANIFEST_FILE}")
+    if [ -n "${YC_MANIFEST_BIN_DIR}" ]; then
+        YC_BIN_DIR="${YC_MANIFEST_BIN_DIR}"
+    fi
+
+    if [ ! -x "${YC_BIN_DIR}/yalda-calendar" ]; then
+        yc_fail "Installed binary not found at ${YC_BIN_DIR}/yalda-calendar. Reinstall Yalda Calendar first."
+    fi
+
+    yc_detect_login_shell
+    yc_resolve_shell_target
+    yc_check_path_needed
+    yc_print_plan
+
+    if [ "${YC_DRY_RUN}" -eq 1 ]; then
+        yc_ok "Dry run complete. No files were modified."
+        return 0
+    fi
+
+    YC_TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/yalda-setup-path.XXXXXX") || yc_fail "Could not create temporary directory."
+    yc_run_path_step
+    yc_write_manifest
     yc_print_summary
     yc_cleanup_tmp
 }
@@ -1001,6 +1347,9 @@ main() {
             ;;
         uninstall)
             yc_cmd_uninstall
+            ;;
+        setup-path)
+            yc_cmd_setup_path
             ;;
         install)
             yc_cmd_install

@@ -33,9 +33,15 @@ Install both `yalda-calendar` and `ycal` into your user binary directory (`~/.lo
 curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh
 ```
 
+To pass options through the pipe, use `sh -s -- <options>`, for example:
+
+```sh
+curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- --yes
+```
+
 ### Prefer to Read It First?
 
-You can inspect the entire script before running it:
+Download first, read it, then run it with `sh install.sh <options>` (interactive prompts use your terminal):
 
 ```sh
 # 1. Download the installer without running it
@@ -54,8 +60,10 @@ sh install.sh
 - Checks your OS and CPU architecture and verifies the release archive's SHA-256 checksum before installing anything.
 - Shows you a clear, complete plan before making any change to your system.
 - Places `yalda-calendar` and `ycal` atomically into `${XDG_BIN_HOME:-$HOME/.local/bin}`.
-- Asks for your permission before adding `${XDG_BIN_HOME:-$HOME/.local/bin}` to the **end** of your `PATH` (only if it is not already on `PATH`), after creating a timestamped backup.
-- Records what it installed in `${XDG_DATA_HOME:-$HOME/.local/share}/yalda-calendar/install-manifest.tsv` so `--status` and `--uninstall` know exactly what belongs to Yalda Calendar.
+- Checks whether your current `PATH` or a fresh session of your detected shell already finds `yalda-calendar` before proposing any shell file edit.
+- Verifies terminal availability by opening `/dev/tty` for reading and writing, and asks for your permission before adding `${XDG_BIN_HOME:-$HOME/.local/bin}` to the **end** of your `PATH` (after creating a timestamped backup). If no terminal is available and `--yes` was not given, it installs the binaries without editing shell files and prints exact manual steps.
+- After editing a shell startup file, checks marker uniqueness and shell syntax (`bash -n`, `zsh -n`, `fish --no-execute`, `sh -n`), automatically restoring the backup if syntax fails, and re-runs the fresh-session check so it reports `verified`, `edited but not verified`, or `failed and rolled back`.
+- Records what it installed (and shell edits only after syntax verification passes) in `${XDG_DATA_HOME:-$HOME/.local/share}/yalda-calendar/install-manifest.tsv` so `--setup-path`, `--status`, and `--uninstall` know exactly what belongs to Yalda Calendar.
 
 **What the installer never does:**
 - Never requires or uses `root` or `sudo` (and refuses to run as `root`).
@@ -66,17 +74,18 @@ sh install.sh
 
 ### What You Will See When You Run It
 
-1. **The Plan**: Before touching any file, the installer prints the target version, download URL, expected SHA-256 checksum, destination folder, exact files it will create, and (if `PATH` setup is needed) the exact shell startup file and lines it would append.
-2. **The Shell Permission Question**: If your install folder is not on `PATH` and you did not pass `--no-modify-path` or `--yes`, it asks `[y/N]` from your terminal (`/dev/tty`). If you answer no—or if there is no interactive terminal—it still installs the binaries and prints the exact line for you to add by hand whenever you like.
-3. **The Summary**: When finished, it lists every installed file, any changed shell file and its backup path, how to start using Yalda Calendar right away, how to check the installed version, and how to uninstall.
+1. **The Plan**: Before touching any file, the installer prints the target version, download URL, expected SHA-256 checksum, destination folder, exact files it will create, and the `PATH` checks and exact shell startup lines it would use if needed.
+2. **Pre-Edit Check & Shell Permission Question**: If your install folder is not on `PATH`, the installer tests a fresh interactive/login session of your shell (~10s timeout). If that session already finds `yalda-calendar`, it leaves your shell files untouched. Otherwise, if a terminal is available via `/dev/tty` and `--yes` was not passed, it asks `[y/N]`. If there is no terminal and `--yes` was not given (or if you decline), it still installs the binaries, explains why the prompt was skipped, and prints manual steps plus `--setup-path`.
+3. **Verification & Summary**: Any shell file edit is checked for marker uniqueness, shell syntax, and fresh-session resolution (`verified`, `edited but not verified`, or `failed and rolled back`). The summary always prints the exact `export` command to use the tools in your already-open terminal right now.
 
 ### Installer Options
 
 | Option | Description |
 | --- | --- |
-| `--dry-run` | Print the full plan and exit without downloading binaries or changing any file |
+| `--dry-run` | Print the full plan (including pre-edit and post-edit checks) and exit without changing any file |
 | `--yes` | Accept the shell startup file `PATH` edit without prompting (does not skip `--purge` confirmation) |
 | `--no-modify-path` | Install the binaries without editing any shell startup file |
+| `--setup-path` | Run only the `PATH` setup step for an existing installation read from the manifest (works with `--yes`, `--dry-run`, `--shell`) |
 | `--version <tag>` | Install a specific release tag (e.g., `v1.0.0`); also allows an explicit downgrade |
 | `--shell <name>` | Override login shell detection (`bash`, `zsh`, `fish`, or `sh`) |
 | `--status` | Show the installed version, binary paths, and edited shell files with backup paths |
@@ -254,7 +263,7 @@ Stored at `${XDG_CONFIG_HOME:-$HOME/.config}/yalda-calendar/settings.toml`. Unkn
 
 ## Troubleshooting
 
-- **`command not found` after installing**: Your current shell session may not have reloaded its startup file, or you declined modifying `PATH`. Open a new terminal, run `. ~/.bashrc` (or `source ~/.zshrc` / `source ~/.config/fish/conf.d/yalda-calendar.fish`), or add `${XDG_BIN_HOME:-$HOME/.local/bin}` to the end of `PATH` manually.
+- **`command not found` after installing**: An already-open terminal does not pick up shell startup changes until you run `source` (or `.`) or open a new terminal. You can also run `export PATH="$PATH:${XDG_BIN_HOME:-$HOME/.local/bin}"` right away, or finish `PATH` setup later with `curl -fsSL https://github.com/um-ellie/yalda-calendar/releases/latest/download/install.sh | sh -s -- --setup-path` (or `sh install.sh --setup-path`).
 - **Checking which shell was detected**: The installer reads your login shell from your system account database (`getent passwd "$USER"`), falling back to `$SHELL`. Run `sh install.sh --status` to inspect your install state, or pass `--shell bash|zsh|fish|sh` to configure a specific shell.
 - **Name conflict with `ycal`**: If another program or script named `ycal` already exists on your system, the installer leaves it untouched and installs only `yalda-calendar`. You can add `alias ycal='yalda-calendar'` to your shell startup file if you want a short alias.
 - **Shell file managed by a dotfiles tool (chezmoi, stow, Nix, etc.)**: Pass `--no-modify-path` so the installer never touches your managed shell files, and add `export PATH="$PATH:$HOME/.local/bin"` in your dotfiles source instead.
