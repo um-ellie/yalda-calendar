@@ -54,3 +54,6 @@ $RECYCLE.BIN/
 
 # Linux desktop thumbnails
 .directory
+
+# Raw source media captures (converted assets in assets/ remain tracked)
+/assets/source/
