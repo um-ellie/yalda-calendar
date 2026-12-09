@@ -3,6 +3,7 @@
 pub mod args;
 pub mod compact;
 pub mod json;
+pub mod version;
 
 use std::io::IsTerminal;
 
@@ -89,7 +90,13 @@ pub fn execute_command_with_tty(cmd: CliCommand, is_tty: bool) -> Result<String,
             compact::render_compact_with(&opts, &settings, local_today, &events, width, is_tty)
         }
         CliCommand::Help(topic) => Ok(help_for_topic(topic).to_owned()),
-        CliCommand::Version => Ok(version_text()),
+        CliCommand::Version => {
+            if colorizer.use_color {
+                Ok(version::render_version_banner())
+            } else {
+                Ok(version_text())
+            }
+        }
         CliCommand::Today { format } => {
             let d = today().map_err(|e| e.to_string())?;
             Ok(format_dual_date(d, format, &colorizer))
